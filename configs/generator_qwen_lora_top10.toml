@@ -67,3 +67,14 @@ verified_sha256 = "8b1dfa88d990bfa69b22d30b66619af8114557cebccea59a20ac5b70837e3
 baseline_predictions = "generator-qwen2.5-1.5b-lora-top10-v1_dev_retrieved_top_beam_predictions.jsonl"
 baseline_sha256 = "6a8b8f9d8f165bc14b19d360ac6720f05aa877f9dbd4c31b2b705426f84ec418"
 baseline_correct = 625
+
+# Verifier (Notebook 24): a separate LoRA on the base model that scores one candidate program.
+# Trained on Notebook 20 train samples only; dev beams are scored once. Planned, not results.
+[verifier]
+experiment_name = "verifier-qwen2.5-1.5b-lora-v1"
+model_dir = "models/verifier-qwen2.5-1.5b-lora-v1"
+epochs = 1
+pair_seed = 42
+score_batch_size = 8
+candidates = "generator-qwen2.5-1.5b-lora-top10-v1_dev_candidates.jsonl"
+candidates_sha256 = "237557f60207ee8876a506525791a0db3926f9f4ad736125ae4f89ef7fd38c92"
