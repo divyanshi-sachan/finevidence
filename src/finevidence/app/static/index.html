@@ -78,6 +78,7 @@ aside { border-right: 1px solid var(--line); background: var(--bg-subtle); displ
 .examples { display: flex; flex-direction: column; gap: 6px; }
 .example { text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r);
   padding: 10px 12px; transition: border-color .15s, transform .15s var(--ease); }
+.example em { display: block; font-style: normal; font-size: 11.5px; color: var(--fg-4); margin-top: 4px; }
 .example:hover { border-color: var(--line-strong); transform: translateY(-1px); }
 .example b { display: block; font-weight: 500; font-size: 13px; }
 .example span { display: block; color: var(--fg-3); font-size: 12px; margin-top: 2px;
@@ -351,7 +352,7 @@ fetch("/examples").then((r) => r.json()).then((list) => {
   examples = list;
   if (!list.length) return;
   $("examples-title").hidden = false;
-  $("examples").innerHTML = list.map((e, i) => `<button class="example" data-i="${i}"><b>${esc(e.title)}</b><span>${esc(e.question)}</span></button>`).join("");
+  $("examples").innerHTML = list.map((e, i) => `<button class="example" data-i="${i}"><b>${esc(e.title)}</b><span>${esc(e.question)}</span>${e.note ? `<em>${esc(e.note)}</em>` : ""}</button>`).join("");
   $("suggestions").innerHTML = list.slice(0, 3).map((e, i) => `<button class="ghost" data-i="${i}">${esc(e.title)}</button>`).join("");
   for (const b of document.querySelectorAll("[data-i]")) b.onclick = () => useExample(examples[b.dataset.i]);
 }).catch(() => {});
