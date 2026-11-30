@@ -18,8 +18,18 @@ Notebooks are core research deliverables. They document executed inspection and 
 | `10_retriever_training.ipynb` | M3 | Cross-encoder evidence retriever (GPU), dev recall@k against TF-IDF. | Executed on Kaggle T4 2026-10-22 (commit `7028afc`); the executed copy with interpretation is committed. |
 | `11_program_generator.ipynb` | M3 | T5 program generator over retrieved facts; dev execution/program accuracy, retrieved vs gold-facts oracle. | Executed on Kaggle T4 2026-10-22 (commit `5f10139`); the executed copy with interpretation is committed. |
 | `12_milestone_audit_statistics_privacy.ipynb` | M2–M3 audit | Statistical split comparison, privacy scan, bootstrap CIs and McNemar tests for M3. | Executed 2026-10-22. |
-| `13_error_analysis.ipynb` | M4 | Categorized dev errors of the M3 pipeline. | Next. |
-| `14_model_evaluation.ipynb` | M4 | Single held-out test evaluation and robustness. | After error analysis. |
+| `13_error_analysis.ipynb` | M4 | Categorized dev errors of the M3 pipeline. | Executed 2026-11-01. |
+| `14_inference_iteration.ipynb` | M4 | Improvement iteration 1 without retraining: fewer input facts and grounded beam selection, dev only. | Executed 2026-11-01. |
+| `15_hard_distractor_generator.ipynb` | M4 | Improvement iteration 2: generator retrained with hard distractors (GPU), dev only. | Executed on Kaggle T4 2026-11-02 (commit `a03599d`); the executed copy with interpretation is committed. |
+| `16_llm_lora_generator.ipynb` | M4 | Improvement iteration 3: Qwen2.5-1.5B-Instruct program generator with LoRA (GPU), dev only. | Executed on a Kaggle T4: dev 610/883 (0.6908), adopted. |
+| `17_llm_top10_self_consistency.ipynb` | M4 | Improvement iteration 4: 10 facts per input and self-consistency voting with vote-share abstention (GPU), dev only. | Executed on a Kaggle T4: dev 625/883 (0.7078); with abstention 89.41% at 55.6% coverage. Adopted. |
+| `18_model_evaluation.ipynb` | M4 | Single held-out test evaluation of the frozen pipeline ([protocol](../docs/m4-test-protocol.md)), with the inference record. | Executed once on Kaggle (test 69.05%; see the experiment log). |
+| `19_robustness_checks.ipynb` | M4 | Dev robustness of the frozen pipeline under four label-preserving input perturbations (reworded question, reversed facts, thousands separators, a foreign fact), and separators followed by the number canonicalizer. | Executed on Kaggle; results in the experiment log. |
+| `20_self_training_samples.ipynb` | Post-M4 | Executor-verified programs sampled on train from the Notebook 17 adapter, as extra training targets. | Executed on Kaggle: 873 new programs for 777 of 6,251 records. |
+| `21_self_training_retrain.ipynb` | Post-M4 | Fresh LoRA retrained on gold plus Notebook 20 verified programs; paired McNemar against Notebook 17 on dev. | Executed: 625/883, 31 fixed / 31 broken, p = 1.0; not adopted. |
+| `22_rule_based_selection.ipynb` | Post-M4 | Four fixed rules over saved Notebook 17 candidates (CPU); McNemar against the top beam. | Executed: 4 beams 625/883 (no change); 20 candidates 613/883 (p = 0.017, worse); not adopted. |
+| `23_feature_reranker.ipynb` | Post-M4 | Logistic-regression reranker over beam features, 5-fold cross-fitted on dev (CPU). | Executed: 625/883, 13 fixed / 13 broken, p = 1.0; not adopted. |
+| `24_verifier.ipynb` | Post-M4 | LoRA verifier trained on Notebook 20 train samples; picks among the 4 saved dev beams; McNemar against the top beam. | Executed on Kaggle: 376/883 vs 625, 23 fixed / 272 broken, p ≈ 0; not adopted. |
 
 ## Standards
 

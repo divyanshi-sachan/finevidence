@@ -145,3 +145,282 @@
 - **External verification:** FinQA repository `LICENSE` (MIT) at the pinned commit; FinQA paper provenance, splits, human performance and published dev/test results ([research-notes.md](research-notes.md)).
 - **Limitations:** the intervals do not cover checkpoint selection, seed or hardware variance; the privacy scan is pattern-based.
 - **Decision:** M2's statistical-analysis and privacy deliverables are complete; the M1 success criteria now carry numeric targets fixed before any test use.
+
+## 2026-11-01 — Categorized dev error analysis of the M3 pipeline (Notebook 13)
+
+- **Question:** Where do the 360 retrieved-condition dev errors of the Notebook 11 generator come from, and which error type should the first M4 improvement target?
+- **Data and protocol:** pinned dev split (SHA-256 verified) and the saved Notebook 11 prediction files (retrieved and gold-facts oracle). The test split was not loaded. Dev labels are read for diagnosis only.
+- **Method:** `finevidence.evaluation.categorize_error` assigns one primary category per error in a fixed priority order: invalid program, retrieval miss, scale, sign, near miss (within 1%), operation sequence, operands, other. Covered by `tests/test_error_categories.py`.
+- **Command:** `.venv/bin/jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=900 notebooks/13_error_analysis.ipynb` (code state: branch `m4/error-analysis` from `5c991cf`, uncommitted at run time).
+- **Observed results (360 errors):** operation error 123 (34.2%), operand error 108 (30.0%), retrieval miss 81 (22.5%), scale 14, sign 14, near miss 13, invalid 7, other 0.
+  - 272 errors (75.6%) occur with every gold fact among the 5 inputs.
+  - The gold-facts oracle fixes 17 of 81 retrieval misses, 42 operand errors and 16 operation errors; 65 of its 84 gains are on records with complete retrieval.
+  - Operation errors: 72 of 123 have 2+ step gold programs; 13 stop early (prefix of gold), 13 add extra steps, 97 use a different sequence.
+  - Operand errors: 16 use a value from the same table row as a gold value; 19 reuse the gold literals in another order or with another constant; 73 use other values.
+  - 9 of 14 sign errors are questions naming two or more years.
+- **Artifact (ignored by Git):** `data/processed/generator-t5-base-dev-v1_dev_error_categories.csv` (360 rows).
+- **Limitations:** categories are rule-based proxies with one label per error, not causes. Ambiguous questions and debatable gold labels are not detected by rules; a manual review of a fixed sample is still needed. Dev only, dev-selected checkpoint, one seed.
+- **Decision:** the first M4 improvement iteration should target distractor robustness of the generator (upper bound from oracle gains on fully retrieved records: 65 records), ahead of retrieval improvements (measured ceiling about 17 records on these errors). Before that, run the manual ambiguity review so the error taxonomy covers the M4-required ambiguity category.
+
+## 2026-11-01 — Manual ambiguity and label-quality review of a dev error sample (Notebook 13, section 5)
+
+- **Question:** How many dev errors are ambiguous questions, debatable gold labels or convention differences rather than model errors?
+- **Sample and protocol:** 40 of the 360 retrieved-condition errors, drawn with `errors.sample(n=40, random_state=42)`; dev only. Each error was labelled by one reviewer (Claude, the coding assistant, at the user's request) as `clear_model_error`, `ambiguous_question`, `debatable_gold` or `convention_mismatch`, with a note. Labels: [m4-ambiguity-review.csv](m4-ambiguity-review.csv). The notebook re-draws the sample and checks it matches the labelled ids.
+- **Observed results:** clear model error 26, debatable gold 7, ambiguous question 4, convention mismatch 3. Not a clear model error: 14/40 = 0.35 (Wilson 95% CI 0.22–0.50). In 2 debatable-gold cases the prediction follows the question and the gold does not. 5 of the 26 clear errors copy a number with a wrong digit or use a year as a value.
+- **Limitations:** a single reviewer and a small sample; labels are judgements, not measurements. The interval is too wide to scale to an exact count over all 360 errors.
+- **Decision:** keep the official metric and gold labels unchanged and report the share as an evaluation caveat. Improvement priority unchanged: distractor robustness, then constraining program literals to numbers in the input facts.
+
+## 2026-11-02 — Improvement iteration 1: fewer facts and grounded beam selection, dev (Notebook 14)
+
+- **Question:** Without retraining, does passing fewer retrieved facts (H1, distractors) or choosing the first grounded, executable beam candidate (H2, copy errors) improve dev execution accuracy?
+- **Data and protocol:** pinned dev split and SHA-256-verified Notebook 10 dev rankings; the saved Notebook 11 checkpoint. Test not loaded. The selector reads only input facts and the raw table.
+- **Settings:** top 3, 4 or 5 facts × top beam or grounded selection over the 4 beam candidates (`select_grounded_candidate`, covered by `tests/test_candidate_selection.py`). Beam size 4, other generation settings from `configs/generator_t5_base.toml`.
+- **Command:** `.venv/bin/jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=7200 notebooks/14_inference_iteration.ipynb`; Apple M5 (MPS), Python 3.13.16, torch 2.15.0, transformers 5.22.1, code at `469e59a` plus the uncommitted selector.
+- **Reproduction check:** top-5 candidate 0 equals the saved Notebook 11 prediction for 883/883 records.
+- **Observed results (execution correct of 883):**
+
+  | Setting | Correct | Execution acc. | Program acc. | Invalid | Grounding | Fixed / broken vs baseline |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Top 5, top beam (M3 baseline) | 523 | 0.5923 | 0.5561 | 0.0079 | 0.9704 | — |
+  | **Top 5, grounded** | **547** | **0.6195** | **0.5855** | **0.0011** | **0.9923** | **24 / 0** (p ≈ 1.2e-7) |
+  | Top 4, top beam | 516 | 0.5844 | 0.5504 | 0.0079 | 0.9699 | 8 / 15 |
+  | Top 4, grounded | 542 | 0.6138 | 0.5821 | 0.0023 | 0.9922 | 29 / 10 |
+  | Top 3, top beam | 509 | 0.5764 | 0.5402 | 0.0091 | 0.9698 | 13 / 27 (p = 0.039) |
+  | Top 3, grounded | 537 | 0.6082 | 0.5742 | 0.0045 | 0.9948 | 35 / 21 |
+
+- **Artifact (ignored by Git):** `data/processed/generator-t5-base-dev-v1_dev_iteration1_candidates.jsonl` (4 candidates per record and setting).
+- **Limitations:** dev only, one checkpoint and seed; the chosen setting was picked among 6 on dev. Decode wall-clock times are invalid as latency (the machine was suspended mid-run).
+- **Decision:** H1 rejected (fewer facts lose more recall than they save in distractors). H2 supported: adopt top 5 facts + grounded beam selection as the current pipeline (dev 0.6195, up from 0.5923). Next: retrain with retrieved-style hard distractors on a GPU.
+
+## 2026-11-02 — Improvement iteration 2: generator retrained with hard distractors, dev (Notebook 15)
+
+- **Question:** Does training the generator with hard distractors (non-gold facts sharing the most words with the question) make it more robust to the distractors it sees at prediction time?
+- **Data and protocol:** pinned train (fitting) and dev (epoch selection and reporting), SHA-256 verified; Notebook 10 dev rankings. Test not loaded.
+- **Configuration:** `configs/generator_t5_base_hard.toml`: identical to Notebook 11 except `hard_distractor_share = 0.5` (a single untuned choice). Epoch selected by dev execution accuracy, top beam.
+- **Command:** `kaggle/iteration2/launch.sh` (private Kaggle kernel `divyanshi92/finevidence-m4-iteration2`, version 1, running `kaggle/iteration2/run.py`, which executes the notebook with papermill). The first two pushes were refused by Kaggle's two-GPU-session limit while other kernels were running; the third ran.
+- **Code state and environment:** commit `a03599d`; Python 3.13.15, torch 2.11.0+cu128, transformers 5.16.1, Tesla T4. Peak GPU memory 9.55 GB; about 650 s of training and 3 min of dev decoding per epoch; 8,486 s (2.4 h) in total. 114/6,251 train sources exceed 512 tokens (36 with random distractors).
+- **Training history (dev retrieved execution correct, top beam):** 294, 401, 443, 455, 472, 495, 494, 512, 517, **520 (epoch 10, selected)**.
+- **Observed dev results (selected checkpoint, 883 records):**
+
+  | Condition | Correct | Execution acc. | Program acc. | Invalid | Grounding |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Retrieved, top beam | 520 | 0.5889 | 0.5504 | 0.0034 | 0.9710 |
+  | Retrieved, grounded | 539 | 0.6104 | 0.5742 | 0.0023 | 0.9939 |
+  | Gold-facts oracle, top beam | 564 | 0.6387 | 0.6036 | 0.0045 | 0.9744 |
+  | Gold-facts oracle, grounded | 586 | 0.6636 | 0.6308 | 0.0023 | 0.9959 |
+
+  Paired with the Notebook 11 checkpoint (top beam, 523): 68 fixed, 71 broken (p = 0.87). Paired with the current pipeline (Notebook 11 + grounded selection, 547), computed locally from the downloaded predictions and the Notebook 14 candidates: 57 fixed, 65 broken (p = 0.53); 604 records are correct for at least one of the two.
+- **Verification:** the executed notebook's cell sources are identical to `a03599d`; it has no error outputs.
+- **Artifacts (ignored by Git):** `models/generator-t5-base-hard-v1/best/` (`model.safetensors` SHA-256 `e42200d8ba97e30d56741f1580d17a94418aca2bcd35e84bd0fc1199d60ced0c`), `models/generator-t5-base-hard-v1/history.json`, `data/processed/generator-t5-base-hard-v1_dev_{retrieved,gold_facts_oracle}_{top_beam,grounded}_predictions.jsonl`. The executed notebook is committed.
+- **Limitations:** one seed, one untuned share; dev accuracy was still rising at epoch 10; more train inputs are truncated than with random distractors.
+- **Decision:** do not adopt. The pipeline stays the Notebook 11 checkpoint with grounded selection (dev 0.6195).
+
+## 2026-11-25 — Improvement iteration 3: Qwen2.5-1.5B-Instruct LoRA program generator, dev (Notebook 16)
+
+- **Question:** Does a larger decoder-only generator (Qwen2.5-1.5B-Instruct with LoRA) beat the T5-base pipeline with the same inputs (question plus top-5 retrieved facts)?
+- **Data and protocol:** pinned train (fitting) and dev (epoch selection and reporting), SHA-256 verified; Notebook 10 dev rankings. Test not loaded.
+- **Configuration:** `configs/generator_qwen_lora.toml`: LoRA rank 16, alpha 32, dropout 0.05 on all linear layers (18.5M trainable of 1.56B parameters, 1.18%); 3 epochs, micro batch 4 × accumulation 4, lr 2e-4, warmup 3%, fp16 autocast, gradient checkpointing; 4 beams. Epoch selected by dev greedy execution accuracy.
+- **Command:** `kaggle/launch.sh notebooks/16_llm_lora_generator.ipynb finevidence-m4-iteration3 generator-qwen2.5-1.5b-lora-v1` (private Kaggle kernel `divyanshi92/finevidence-m4-iteration3`, version 2; version 1 failed on a torchao import, fixed in `45b1542`).
+- **Code state and environment:** commit `45b1542`; Python 3.13.16, torch 2.11.0+cu130, transformers 5.20.2, peft 0.21.2, Tesla T4. Peak GPU memory 9.2 GB; about 37.5 min of training plus 7 min of greedy dev decoding per epoch; training 2 h 14 min, final 4-beam dev decode 14 min 42 s. 126/6,251 train sources truncated at 512 tokens.
+- **Training history (dev greedy execution correct):** 530, 570, **596 (epoch 3, selected)**. Train loss 0.229, 0.091, 0.060.
+- **Observed dev results (selected adapter, 883 records):**
+
+  | Condition | Correct | Execution acc. | Program acc. | Invalid | Grounding |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Retrieved, top beam | 610 | 0.6908 | 0.6523 | 0.0011 | 0.9990 |
+  | Retrieved, grounded | 610 | 0.6908 | 0.6523 | 0.0011 | 0.9990 |
+
+  Grounded selection changes nothing here because the top beam is almost always grounded. Paired with the current pipeline (Notebook 11 + grounded selection, 547), computed locally from the downloaded predictions and the Notebook 14 candidates: 109 fixed, 46 broken, exact McNemar p = 4.5e-7.
+- **Further dev metrics (retrieved, grounded; computed locally from the downloaded predictions):** execution accuracy 610/883 (95% Clopper–Pearson CI 65.9–72.1%); program accuracy 576/883 = 65.23% (CI 62.0–68.4%); 34 answers correct with a non-equivalent program; 1 invalid program; 1,948/1,950 literals grounded (99.90%). Retrieval is unchanged (Notebook 10 BERT, all-gold recall@3 80.75%, @5 86.98%).
+  - By gold program steps: 1 step 393/523 (75.1%), 2 steps 184/287 (64.1%), 3+ steps 33/73 (45.2%).
+  - By gold evidence source: table only 422/542 (77.9%), text only 111/198 (56.1%), table and text 77/143 (53.9%).
+  - By first gold operation: divide 246/323 (76.2%), subtract 254/360 (70.6%), add 49/100 (49.0%), multiply 24/56 (42.9%); table_average 15/19, table_max 7/7, table_min 5/5, greater 8/9, table_sum 2/4 (too few to interpret).
+  - Error categories (`categorize_error`, 273 errors; current-pipeline counts from Notebook 13 in brackets): operation 91 (123), operand 85 (108), retrieval miss 72 (81), scale 13 (14), sign 9 (14), near miss 2 (13), invalid 1 (7).
+  - Beam-agreement abstention (`candidate_agreement`, answer if ≥ threshold): 1.00 → 10 answered (1.1%), 100%; 0.75 → 65 (7.4%), 84.62%; 0.50 → 234 (26.5%), 73.93%; 0.25 → 882 (99.9%), 69.16%. Too coarse to reach ≥ 80% at ≥ 50% coverage; a finer signal needs beam log-probabilities, which this run did not save.
+- **Verification:** the executed notebook's cell sources are identical to `45b1542`; it has no error outputs.
+- **Artifacts (ignored by Git):** `models/generator-qwen2.5-1.5b-lora-v1/best/` (`adapter_model.safetensors` SHA-256 `9cc4f93c09ed9f122ceee005b37461918d4cf48dcd60a4620b5e861b4bd7b03d`), `models/generator-qwen2.5-1.5b-lora-v1/history.json`, `data/processed/generator-qwen2.5-1.5b-lora-v1_dev_{candidates,retrieved_top_beam_predictions,retrieved_grounded_predictions}.jsonl`. The executed notebook is committed.
+- **Limitations:** one seed and configuration; dev accuracy was still rising at epoch 3, and the epoch was selected on the same dev split it is reported on. Gold-facts oracle not run for this generator.
+- **Decision:** adopt. The current pipeline becomes the BERT retriever (top 5 facts) plus the Qwen2.5-1.5B LoRA generator (dev 0.6908, up from 0.6195). Next: abstention on its candidates toward ≥ 80% selective accuracy at ≥ 50% coverage.
+
+## 2026-11-25 — Improvement iteration 4 (planned): 10 facts and self-consistency, dev (Notebook 17)
+
+- **Hypotheses (not results):** H1: giving the Notebook 16 generator 10 retrieved facts instead of 5 recovers part of the 72 retrieval-miss errors (dev all-gold recall@10 93.54% vs @5 86.98%; 41 of the 72 have all gold facts in the top 10), if the extra distractors cost less. H2: majority voting over 16 sampled programs (temperature 0.7, top-p 0.95) fixes some operation and operand errors, and its vote share is a finer abstention confidence than 4-beam agreement.
+- **Configuration:** `configs/generator_qwen_lora_top10.toml`: Notebook 16 settings except `facts_per_input = 10`, `max_source_tokens = 1024`, `eval_batch_size = 4`, plus `[sampling]`. Untuned single choices.
+- **Comparison planned:** against the Notebook 16 pipeline (610/883) with an exact paired McNemar test; vote share against the M1 target (>= 80% accuracy at >= 50% coverage). Test is not loaded.
+- **Verification so far:** CPU smoke run with a tiny model completed and wrote all prediction and candidate files.
+- **Run 1 (Kaggle kernel version 1, `c9679f3`):** failed after about 10 minutes with CUDA out of memory in the first training steps (10-fact sequences at micro batch 4). Changed to micro batch 2 × accumulation 8 (same 16 examples per optimizer step) and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` in `kaggle/run_notebook.py`.
+- **Run 2 (Kaggle kernel version 2, `8014175`):** training completed: 3 epochs of about 60 min each (peak GPU memory 8.76 GB); dev greedy execution correct 556, 590, **604 (epoch 3, selected)**, against 530, 570, 596 with 5 facts in Notebook 16. The 4-beam dev decode finished in 23 min 38 s, then the sampling decode (4 records × 16 sequences per batch, with the training model still in memory) ran out of CUDA memory before any prediction file was written. The best adapter was kept (`adapter_model.safetensors` SHA-256 `1646a66b99ae80c1b738420d94b6d589af0b1796b03c9d8cd915ea433a58b4f5`). Fix: the notebook frees the training model before decoding, samples one record per batch (`sample_batch_size = 1`), and gains a decode-only mode (`FINEVIDENCE_REUSE_ADAPTER=1`, `kaggle/launch.sh ... reuse`) that loads this adapter instead of retraining.
+- **Run 3 (Kaggle kernel version 3, `6cc650e`, decode only with the run-2 adapter):** 4-beam decode 23 min 23 s; 16 samples per record 1 h 10 min 23 s. The executed notebook's cell sources are identical to `6cc650e`; no error outputs.
+- **Observed dev results (883 records):**
+
+  | Selection | Correct | Execution acc. | Program acc. | Invalid | vs Notebook 16 (610): fixed / broken, exact McNemar p |
+  | --- | ---: | ---: | ---: | ---: | --- |
+  | Top beam | 625 | 0.7078 | 0.6636 | 0.0 | 49 / 34, p = 0.12 |
+  | Grounded | 625 | 0.7078 | 0.6636 | 0.0 | same as top beam |
+  | Vote (16 samples) | 617 | 0.6988 | 0.6523 | 0.0 | 53 / 46, p = 0.55 |
+
+- **Abstention (dev, answer only when confidence ≥ threshold):**
+
+  | Threshold | Vote answer, vote share: answered (coverage), accuracy | Top-beam answer, share of samples agreeing: answered (coverage), accuracy |
+  | --- | --- | --- |
+  | 1.0 | 494 (55.9%), 89.07% (95% CI 86.0–91.7%) | 491 (55.6%), 89.41% |
+  | 0.9375 | 533 (60.4%), 87.99% | 530 (60.0%), 88.30% |
+  | 0.875 | 575 (65.1%), 86.61% | 572 (64.8%), 86.89% |
+  | 0.75 | 671 (76.0%), 82.86% | 657 (74.4%), 84.17% |
+  | 0.625 | 727 (82.3%), 79.50% | 703 (79.6%), 81.65% |
+
+- **Limitations:** one seed; the epoch, the selection rule and the thresholds were all chosen on dev, so these selective accuracies are optimistic until the single test run. H1 (10 facts) is a non-significant +15 records; H2's voting did not raise full-coverage accuracy.
+- **Decision:** adopt the 10-fact adapter with the top-beam answer and the share of 16 samples agreeing with it as confidence. It meets the M1 abstention target on dev at every threshold from 1.0 to 0.75 (for example 84.17% at 74.4% coverage), against 4-beam agreement's 73.93% at 26.5%. Freeze one threshold before the test run.
+
+### M4 retriever rerun for the test evaluation (2026-11-25)
+
+Kernel `divyanshi92/finevidence-m4-retriever-rerun` v1 reran Notebook 10 unchanged (code identical to `7028afc`). Dev all-gold recall@5 per epoch: 0.8573, 0.8732, **0.8822** (best, kept), 0.8641, 0.8573. The best checkpoint is 1.24 points from the original 0.8698, within the protocol's 1.5-point band, so the rerun is **accepted**. Only dev labels were read.
+
+### M4 single test evaluation, Notebook 18 (2026-11-26)
+
+Kernel `divyanshi92/finevidence-m4-test` v1 at commit `4dea6a5`, Tesla T4, run once per [the frozen protocol](m4-test-protocol.md); adapter SHA-256 `1646a66b…` verified, `smoke_test: false`, retriever from the accepted rerun. No setting was changed after the run.
+
+| Metric (test, n = 1,147) | Result | 95% CI |
+|---|---|---|
+| Execution accuracy | 792/1147 = 69.05% | 66.3–71.7% |
+| Program accuracy | 752/1147 = 65.56% | 62.7–68.3% |
+| Invalid-program rate / operand grounding | 0.35% / 99.54% | |
+| Retrieval all-gold recall@5 / @10 | 0.8684 / 0.9268 | |
+| Selective, threshold 1.0 (primary) | coverage 598/1147 = 52.14% (49.2–55.1%); accuracy 525/598 = 87.79% (84.9–90.3%) | |
+| Selective, threshold 0.75 | coverage 808/1147 = 70.44% (67.7–73.1%); accuracy 678/808 = 83.91% (81.2–86.4%) | |
+
+Inference record: 0.046 s retrieval, 1.48 s beams, 4.31 s sampling, 5.84 s per record in total on a T4.
+
+**M1 targets:** ≥ 55% test execution accuracy — met (69.05%). ≥ 80% accuracy at ≥ 50% coverage — met at the primary threshold (87.79% at 52.14%), though the coverage interval's lower bound (49.2%) falls just below 50%. The latency target of ≤ 1 s per question is **not met** (5.84 s, dominated by 16-sample confidence). Test is now spent; it must not be used for further tuning.
+
+### M4 robustness checks, Notebook 19 (planned, 2026-11-26)
+
+Dev only, the frozen adapter and Notebook 10 dev rankings, top of 4 beams. Four label-preserving perturbations (`finevidence.generation.perturbations`): `reword` (surface rewrites of the question; 588 of 883 questions get a word-level change, all get the trailing "?" toggled), `reverse_facts`, `thousands_separators` (2457 -> 2,457, years 1900–2099 kept; changes 624 records — FinQA writes numbers without separators, so removing them would change nothing), and `foreign_fact` (the next record's top fact inserted first). Each condition is compared with the unperturbed run: accuracy, flips, exact McNemar test, and the share of answers kept. Answer-changing perturbations (unit rescaling, period shifts) are out of scope because they need new labels. Limitation: operand grounding is computed on the perturbed fact text, so separator-formatted numbers may lower that side metric without affecting execution accuracy.
+
+### M4 robustness checks, Notebook 19 (results, 2026-11-26)
+
+Kernel `divyanshi92/finevidence-m4-robustness` v1 at commit `d6c02c9`, Tesla T4; adapter SHA `1646a66b…` verified, `smoke_test: false`. The unperturbed run reproduces Notebook 17 exactly (625/883). Dev only; no setting was tuned.
+
+| Condition | Inputs changed | Correct | Accuracy | Fixed / broken vs original | McNemar p | Answer kept |
+|---|---:|---:|---:|---|---:|---:|
+| original | 0 | 625 | 70.78% | — | — | 100% |
+| reword | 883 | 617 | 69.88% | 21 / 29 | 0.32 | 88.6% |
+| reverse_facts | 883 | 602 | 68.18% | 32 / 55 | 0.018 | 79.7% |
+| thousands_separators | 624 | 379 | 42.92% | 3 / 249 | < 0.001 | 59.2% |
+| foreign_fact | 883 | 608 | 68.86% | 8 / 25 | 0.005 | 90.3% |
+
+**Reading.** Question rewording causes no significant drop, though 11.4% of answers change. Fact order and an irrelevant extra fact each cost about 2 points (significant). Thousands separators are a severe failure: of 366 changed programs, 223 copy a separator-formatted literal (e.g. `divide(136,104, const_1000)`), which FinQA program syntax reads as extra arguments. **Mitigation for M5:** normalize separators out of evidence text before generation (FinQA's own convention), and treat any user-supplied document format as a robustness risk. Each result is one seed; label-changing perturbations (units, periods) remain untested.
+
+### Improvement step 1: number canonicalization (2026-11-26, after M4 handoff)
+
+Plan agreed after the improvement research ([report](../reports/Improving%20FinQA%20model%20accuracy.md), not committed): canonicalization, number-format robustness, executor-verified self-training, retrieval from measured errors, then evaluation. The test split is spent; every step is selected on dev and any further test use needs a new written protocol.
+
+**Audit.** Evidence text reached the retriever and generator unchanged; the executor splits program arguments on commas, so a copied `136,104` becomes two arguments. The grounding check and table operations already strip separators.
+
+**Change.** `finevidence.data.numbers.canonicalize_numbers` removes thousands separators in well-formed groups and maps Unicode minus and non-breaking spaces to ASCII. It is applied in `segment_retrieval_text` and to the question in retriever pairs and generator inputs, so retrieval, generation and any future app share it. Parenthesised negatives and scale words are kept as FinQA writes them. **Verified identity on FinQA:** it changes 0 of 191,354 train and 0 of 26,834 dev segments and 0 questions, so existing rankings, adapters and results are unaffected. Applied after the `thousands_separators` perturbation it restores the original text for all but 54 dev segments, where the perturbation itself drops leading zeros in identifiers (e.g. `055000000`).
+
+**Planned check.** Notebook 19 gains a `thousands_separators_canonical` condition; it runs with `FINEVIDENCE_CONDITIONS=thousands_separators,thousands_separators_canonical` (plus `original`).
+
+**Result** (kernel `divyanshi92/finevidence-m4-robustness-canonical` v1, commit `43514fd`, T4, adapter `1646a66b…`, `smoke_test: false`, dev):
+
+| Condition | Inputs changed | Correct | Accuracy | Fixed / broken | Answer kept |
+|---|---:|---:|---:|---|---:|
+| original | 0 | 625 | 70.78% | — | 100% |
+| thousands_separators | 624 | 379 | 42.92% | 3 / 249 | 59.2% |
+| thousands_separators_canonical | 15 | 625 | 70.78% | 0 / 0 | 100% |
+
+Canonicalization fully removes the separator failure on dev: every answer matches the unperturbed run. The 15 records whose input still differs (leading zeros dropped by the perturbation) gave the same answers. Adopted; it is a no-op on FinQA, so no earlier result changes.
+
+### Improvement step 4a: self-training samples, Notebook 20 (executed, 2026-11-26)
+
+Rejection-sampling fine-tuning, part 1. On **train only**, the frozen Notebook 17 adapter samples 8 programs per record (temperature 0.8, top-p 0.95) from one training-style input (gold plus random distractors, 10 facts, input seed 1042). `finevidence.generation.self_training.select_verified_programs` keeps up to 4 distinct programs, other than the gold one, that execute to the gold answer with every literal found in the shown facts. Expected runtime about 4 hours on a T4. Part 2 (Notebook 21) retrains on gold plus verified programs and is selected on dev against 625/883; it is accepted only with an exact McNemar p < 0.05 on dev. Hypothesis, not a result: the math-benchmark gains (5–13 points) may not transfer to FinQA.
+
+**Result (kernel `divyanshi92/finevidence-self-training-samples` v1, commit `1a12d58`, Tesla T4, `smoke_test: false`, adapter SHA confirmed):** 777 of 6,251 training records (12.4%) gained at least one new verified program; 873 new programs in total (kept per record: 0 → 5,474, 1 → 704, 2 → 58, 3 → 7, 4 → 8). Runtime 17,737 s (4.9 h). The verified-programs JSONL stays in the kernel output, not in the repository. Yield is modest, so any Notebook 21 gain is expected to be small; acceptance rule unchanged.
+
+### Improvement step 4b: retrain on gold plus verified programs, Notebook 21 (executed, 2026-11-27)
+
+- **Data:** the Notebook 20 file loaded as saved (SHA-256 `8b1dfa88…`), not regenerated. Audit before training (`audit_verified_programs`): all 777 record ids are train ids, none is a dev or test id (test ids were checked once offline; the notebook checks dev ids), each program re-verifies on the facts it was sampled with, the saved fact keys match Notebook 20's seed-1042 inputs, and none duplicates a gold program. Gold programs are asserted unchanged after training.
+- **Weighting:** each epoch has all 6,251 gold examples (same distractor seeds as Notebook 17) plus one verified program per record that has any (777), rotated by epoch, on the facts it was verified with: 7,028 examples per epoch (+12.4%). A record never contributes more than 2 examples per epoch.
+- **Model and training:** a fresh LoRA from Qwen2.5-1.5B-Instruct with the Notebook 17 settings unchanged (rank 16, alpha 32, dropout 0.05, all linear layers; AdamW 2e-4, warmup 3%, linear decay, 2 × 8 = 16 per step, 3 epochs, seed 42, fp16 autocast). Best epoch by dev greedy execution accuracy, as in Notebook 17. Saved to `models/generator-qwen2.5-1.5b-lora-selftrain-v1`; the Notebook 17 adapter is untouched.
+- **Evaluation:** 4-beam top beam on the 883 dev records with retrieved top 10 facts (same pipeline). The 16-sample confidence decode is skipped to save about 70 min; it will only be run if the adapter is adopted. Paired exact McNemar against the Notebook 17 top-beam predictions (SHA-256 `6a8b8f9d…`, 625 execution / 586 program correct).
+- **Acceptance rule (fixed before the run):** adopt only if fixed > broken with exact McNemar p < 0.05 on dev and no unresolved data or evaluation issue. Test is not used.
+- **Verification so far:** CPU smoke run with a tiny model completed (24 train records, 4 with verified programs, 7 programs; 28 examples in epoch 1; prediction file written). Expected Kaggle T4 cost about 3.8 h (about 67 min per epoch including dev greedy decoding, plus about 24 min for beams).
+- **Result (kernel `divyanshi92/finevidence-self-training-retrain` v1, commit `7072dbf`, Tesla T4, `smoke_test: false`, no error in the log):** audit passed in the kernel (777 records, 873 programs; 7,028 examples per epoch). Training about 59 min per epoch, peak GPU memory 8.86 GB; dev greedy execution correct 541, 588, **603 (epoch 3, selected)**, against 556, 590, 604 for Notebook 17. Dev top beam (883): **625 execution correct (0.7078), 585 program correct (0.6625)**, against 625 / 586. Paired: 31 fixed, 31 broken, net 0, exact McNemar p = 1.0.
+- **Decision: not adopted.** The rule (fixed > broken, p < 0.05) is not met; the Notebook 17 adapter stays. The selftrain adapter and predictions stay in the kernel output only. Likely reason (hypothesis): the extra programs mostly restate what the model already gets right (12.4% of records, one extra example each), so they add little new signal.
+
+### Improvement step 5: retrieval error measurement (dev, 2026-11-27, analysis only)
+
+Notebook 17 top-beam predictions (625/883) against the adopted retriever's dev rankings. Of the 258 errors, **227 have every gold fact in the top 10** and only **31 miss a gold fact** (last gold fact at rank 11–15: 12; 16–20: 8; beyond 20 or absent: 11). Missed gold facts among errors are mostly text (26) rather than table rows (10). Another 26 records are answered correctly despite a missing gold fact. Even a perfect retriever would at most reach the in-context accuracy (599/826 = 72.5%) on the 31, about 22 records; widening to 15 facts could reach at most 12 of them while adding distractors (an irrelevant fact alone cost 17 net records in the robustness check). Conclusion: retrieval is a minor lever for this pipeline; most remaining errors are reasoning errors with the evidence already present.
+
+### Step 6a: cheaper confidence for abstention (dev, 2026-11-27, analysis of saved Notebook 17 candidates)
+
+The 16-sample confidence costs 4.31 of the 5.84 s per question. Alternatives computed from the saved dev candidates (`generator-qwen2.5-1.5b-lora-top10-v1_dev_candidates.jsonl`, no new decoding), answer = top beam (625/883):
+
+| Confidence | Extra decoding | At the strictest threshold | Accuracy at about 50% coverage |
+|---|---|---|---|
+| 16 samples agree with top beam (current) | 16 samples | 55.6% cov, 89.41% acc | 89.41% (55.6%) |
+| 8 samples | 8 samples | 59.7% cov, 87.48% acc | — |
+| 4 samples | 4 samples | 65.2% cov, 85.94% acc | — |
+| 2 samples | 2 samples | 72.6% cov, 82.37% acc | — |
+| 4-beam agreement | none | too coarse (1.4% at 1.0) | 70.78% (100%) |
+| **Top-beam length-normalized log-prob** | **none** | continuous | **91.18% (50.1%)** |
+
+Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 samples); 60% → 87.74%; 70% → 84.98%; 74.4% → 83.71% (vs 83.6% secondary in Notebook 17). It matches or beats 16-sample agreement at every coverage checked while removing the sampling step, so estimated latency falls from 5.84 s to about 1.53 s (retrieval plus beams; estimate from the M4 timing, not measured). Dev was used to choose it, so these numbers are optimistic. Not yet evaluated on test; that needs a new frozen protocol because the M4 test run is spent.
+
+### Step 6b: beam log-prob confidence, second test use (2026-11-27, run once under the [frozen protocol](m6-confidence-test-protocol.md))
+
+- **Deviation from the protocol:** the saved `m4-test_predictions.jsonl` (kernel `divyanshi92/finevidence-m4-test`, commit `4dea6a5`) stores answers and beam scores but not `execution_correct`, so correctness was recomputed with the Notebook 18 scorer (`score_program_prediction` on the saved answer and fact keys). Integrity check: it reproduces 792/1147 and the M4 16-sample result (598 answered, 87.79%). Thresholds and method unchanged.
+- **Result (test, n = 1,147):**
+
+  | Confidence | Threshold | Answered | Coverage (95% CI) | Accuracy (95% CI) |
+  |---|---|---:|---|---|
+  | Top-beam log-prob (primary) | ≥ −0.0150 | 589 | 51.35% (48.4–54.3%) | **88.29%** (85.4–90.8%) |
+  | Top-beam log-prob (secondary) | ≥ −0.0377 | 825 | 71.93% (69.2–74.5%) | 82.30% (79.5–84.9%) |
+  | 16 samples, M4 (primary) | 1.0 | 598 | 52.14% | 87.79% |
+  | 16 samples, M4 (secondary) | ≥ 0.75 | 808 | 70.44% | 83.91% |
+
+- **Reading:** the free confidence is about equal to the 16-sample confidence on test (primary +0.5 points accuracy at 0.8 points lower coverage; secondary 1.6 points lower accuracy at 1.5 points higher coverage); described, not significance-tested. The M1 target (≥ 80% at ≥ 50% coverage) is met at the primary threshold, narrowly (coverage CI lower bound 48.4%).
+- **Decision:** adopt the top-beam log-probability as the prototype's confidence; it removes the 16-sample step (4.31 s of 5.84 s per question). The test split is now used twice and must not be used again without a new protocol. Latency of about 1.5 s per question is an estimate until measured in M5; the ≤ 1 s target is still not met.
+
+### Improvement step 7 (research plan step 1): rule-based candidate selection, Notebook 22 (dev, CPU, 2026-11-28)
+
+- **Audit (read-only):** the saved Notebook 17 candidates (SHA-256 `237557f6…`) have 883 rows in dev order from one generator commit (`6cc650e`), 4 beams and 16 samples each with length-normalized log-probs; fact keys equal the pinned rankings' top 10 (`d6c31f86…`); beam 0 equals the 625/883 baseline predictions (`6a8b8f9d…`). Fact texts are not stored; they are rebuilt deterministically from the raw context by those keys without reading annotations. No per-candidate decode timing is stored, so only the selector's CPU cost is measured. Nothing was missing for this step.
+- **Method (`finevidence.generation.rule_selection`, fixed before evaluation, nothing fitted):** reject malformed programs, failed controlled execution (including invalid step references), numeric literals absent from the retrieved facts, and table rows whose label is not in the retrieved facts; pick the highest log-prob survivor, else the top beam. Predictions written and hashed before dev labels were read.
+- **Rejections:**
+
+  | Pool | Candidates | Malformed | Execution | Ungrounded literal | Table row not in facts | Survived | No survivor |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | 4 beams | 3,532 | 17 | 11 | 36 | 0 | 3,468 | 4 |
+  | 20 candidates | 17,660 | 24 | 17 | 119 | 0 | 17,500 | 1 |
+
+- **Result (dev, 883):**
+
+  | Pool | Correct | Execution acc. | Program acc. | Changed | Fixed / broken | Net | Exact McNemar p | CPU per question |
+  |---|---:|---:|---:|---:|---|---:|---:|---:|
+  | Top beam (baseline) | 625 | 0.7078 | 0.6636 | — | — | — | — | — |
+  | Rules, 4 beams | 625 | 0.7078 | 0.6636 | 1 | 0 / 0 | 0 | 1.0 | 0.42 ms |
+  | Rules, 20 candidates | 613 | 0.6942 | 0.6489 | 82 | 5 / 17 | −12 | 0.017 (worse) | 1.96 ms |
+
+- **Reading:** the top beam already passes every rule for 879 of 883 questions, so on beams the rules almost never act; the recoverable 88 beam questions are errors that run, are grounded and still give the wrong answer. Over 20 candidates, picking by log-prob across beams and samples is significantly worse: sample log-probs are not comparable with beam scores as a selector. **Not adopted.** Selection gains need a learned signal (research plan steps 2–3), fitted on train candidates, not on these dev predictions.
+
+### Improvement step 8 (research plan step 2): feature reranker over beams, Notebook 23 — protocol (pre-registered 2026-11-28, before any fit)
+
+- **Data:** the saved Notebook 17 dev candidates (SHA-256 `237557f6…`); no new decoding. Train-split candidates were not used: Notebook 20 saved no scores and used gold-plus-random facts, unlike dev retrieval (user decision: dev cross-fitting).
+- **Candidates ranked:** the 4 beams of each question. **Features (label-free, from candidates, retrieved facts and raw table only):** beam rank; log-prob; gap to the top beam's log-prob; executes; all literals grounded; share of the 4 beams and of the 16 samples whose executed value equals this candidate's; number of steps; uses a table operation; uses a constant; number of literals.
+- **Model, fixed (no tuning):** `StandardScaler` + `LogisticRegression(C=1.0, max_iter=1000)`, label = candidate executes to the gold answer. Choose the beam with the highest predicted probability; ties go to the lower beam rank.
+- **Cross-fitting:** `KFold(n_splits=5, shuffle=True, random_state=42)` over questions; every question's choice comes from a model fitted on the other 4 folds. Dev labels are used only to fit the out-of-fold models and to score.
+- **Acceptance:** fixed > broken with exact two-sided McNemar p < 0.05 against the top beam (625/883), and no data issue. The out-of-fold estimate still comes from dev, so an adopted reranker needs a fresh check before any claim beyond dev. Test is not used.
+- **Result (executed as pre-registered, commit `45d0720`, CPU):** features 883 × 4 × 11 (SHA-256 `2355a4eb…`), 0.59 ms per question. Out-of-fold choice: **625/883 (0.7078)**, program accuracy 0.6580 (vs 0.6636); 62 questions changed, **13 fixed / 13 broken, net 0, exact McNemar p = 1.0**. Beam oracle 713. Largest last-fold weights: sample agreement 1.50, log-prob 0.81, beam agreement 0.60.
+- **Decision: not adopted.** The rule is not met. Note that the strongest feature needs the 16 samples, which the adopted pipeline dropped for latency. Simple label-free features do not separate the 88 recoverable beam errors from correct top beams; the remaining selection option is a trained verifier that reads the question and facts (research plan step 3), which needs GPU time and train-split candidates.
+
+### Improvement step 9 (research plan step 3): trained verifier over beams, Notebook 24 — plan (2026-11-28, nothing run)
+
+- **Train-side data already exists.** Re-scoring the Notebook 20 train samples (8 per question, train labels only): 37,929 correct and 12,079 wrong programs; 1,907 questions have both; correct-of-8 distribution 0: 709, 1–7: 1,907, 8: 3,635. So train candidates are not uniformly memorized, and no new decoding is needed to train a verifier.
+- **Verifier:** a new LoRA (Notebook 17 LoRA settings) on base `Qwen/Qwen2.5-1.5B-Instruct`, separate from the generator adapter, which stays untouched. Input: question, the same 10 facts and one candidate program; output: the probability of the next token being "yes" after a fixed prompt "Is this program correct?". Label: the candidate executes to the gold answer (train labels only).
+- **Training set:** every wrong train sample (12,079, deduplicated per question) and an equal number of correct ones drawn per question (seed 42), on the facts each was sampled with; 1 epoch. Dev is not used for training, stopping or tuning.
+- **Selection on dev:** the beam with the highest verifier probability among the 4 beams; ties go to the lower rank. Scored once against the top beam (625/883) with exact two-sided McNemar; adopt only if fixed > broken with p < 0.05. Test is not used.
+- **Known risk:** train candidates are samples on gold-plus-random facts, dev candidates are beams on retrieved facts, so the verifier may not transfer; this is what the dev check measures.
+- **Estimated cost (from Notebook 17 timings, not measured):** about 2.5 h of training on a T4 for ~24k sequences of ~700 tokens, plus about 10 min to score 3,532 dev beams; inference adds 4 forward passes per question (estimated 0.1–0.3 s).
+- **Built (2026-11-29), changes from the plan above:** deduplicated per question, the Notebook 20 samples give 6,224 distinct wrong programs but only 2,063 matched correct ones, not ~24k sequences. To reduce the imbalance with train data only, each question with a wrong sample also gets its gold program as a positive: **9,229 pairs (6,224 wrong, 3,005 correct) from 2,616 train questions**. Selection, acceptance rule and the no-dev-tuning rule are unchanged. Revised cost estimate: about 1 h of training plus about 10 min of dev scoring on a T4 (from Notebook 17 timings, not measured). Settings in `[verifier]` of `configs/generator_qwen_lora_top10.toml`; helpers in `finevidence.generation.verifier`. CPU smoke run with a tiny model completed end to end (78 pairs, 6 dev questions, report written).
+- **Result (Kaggle T4, kernel `divyanshi92/finevidence-verifier` v1, commit `31f55f8`, `smoke_test: false`):** 9,229 pairs, 1 epoch, train loss 0.471, 5,241 s training, peak 7.67 GB. Dev beam scores frozen and hashed (SHA-256 `cd37c7e7…`) before labels were read. Verifier choice: **376/883 (0.4258)**, program accuracy 0.3647; 494 questions changed, **23 fixed / 272 broken, net −249, exact McNemar p ≈ 0** (significantly worse). 0.711 s of verifier time per question. Log has no errors.
+- **Decision: not adopted.** The verifier moves away from the top beam on more than half of dev and is wrong there far more often than not. The likely cause is the known risk above: it was trained on train samples with gold-plus-random facts and a 2:1 wrong:correct mix, so it rejects most dev beams and its ranking does not transfer. Not tuned on dev; the top beam stays the selector. Candidate selection (research plan steps 1–3) is closed with no gain.
