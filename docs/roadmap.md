@@ -13,7 +13,7 @@ FinEvidence follows the six-stage Industry Track. The detailed objectives, deliv
 
 ## Current stage
 
-**M1–M4 deliverables are complete and ready for review; formal acceptance is pending.** The 2026-10-22 audit closed the remaining M2 items: license terms verified, a privacy assessment and statistical split comparison added in Notebook 12, and M1 success criteria given numeric targets. M4 evidence is summarized in [the M4 evaluation report](m4-evaluation-report.md). M5 is planned ([M5 prototype plan](m5-prototype-plan.md), user-centred); nothing is built yet.
+**M1–M4 deliverables are complete and ready for review; formal acceptance is pending.** The 2026-10-22 audit closed the remaining M2 items: license terms verified, a privacy assessment and statistical split comparison added in Notebook 12, and M1 success criteria given numeric targets. M4 evidence is summarized in [the M4 evaluation report](m4-evaluation-report.md). M5 is in progress: the [prototype plan](m5-prototype-plan.md) is written and the local app is built and tested with stub models ([deployment record](m5-deployment.md)); it has not yet run with the real weights.
 
 ## M3 handoff (2026-10-22)
 

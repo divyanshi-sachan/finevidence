@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinEvidence</title>
+<style>
+:root {
+  --bg: #f7f7f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #66665f; --line: #deddd6;
+  --accent: #2f5d8a; --accent-ink: #ffffff; --mark: #fff1b8;
+  --ok: #1f6b3a; --ok-bg: #e7f3ea; --warn: #8a5a00; --warn-bg: #fdf1dc;
+  --stop: #6b2a1f; --stop-bg: #f8e6e2; --none: #4b4b46; --none-bg: #ecece8;
+  --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --panel: #202020; --ink: #ecebe6; --muted: #a3a39b; --line: #3a3a36;
+    --accent: #7fb0e0; --accent-ink: #10202f; --mark: #5a4a10;
+    --ok: #8fd4a5; --ok-bg: #1c3324; --warn: #f0c36b; --warn-bg: #3a2e14;
+    --stop: #f1a596; --stop-bg: #3d211b; --none: #c9c9c2; --none-bg: #2b2b28;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header, main, footer { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 22px; }
+h1 { font-size: 20px; margin: 0; }
+header p { margin: 4px 0 0; color: var(--muted); }
+main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; margin-top: 18px; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+label { display: block; font-weight: 600; margin: 12px 0 4px; }
+label small { font-weight: 400; color: var(--muted); }
+textarea, input, select { width: 100%; font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+textarea { resize: vertical; }
+#table { font-family: var(--mono); font-size: 13px; }
+.row { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+button { font: inherit; border-radius: 8px; padding: 8px 16px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink); cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button:disabled { opacity: .6; cursor: wait; }
+.field-error { color: var(--stop); font-size: 13px; margin-top: 4px; }
+.hint { color: var(--muted); font-size: 13px; }
+.empty { color: var(--muted); text-align: center; padding: 48px 12px; }
+.state { border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+.state h2 { margin: 0 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.state p { margin: 0; }
+.answered { background: var(--ok-bg); color: var(--ok); }
+.check_carefully { background: var(--warn-bg); color: var(--warn); }
+.withheld { background: var(--stop-bg); color: var(--stop); }
+.cannot_answer { background: var(--none-bg); color: var(--none); }
+.figure { font-size: 34px; font-weight: 700; margin: 2px 0; color: var(--ink); }
+.note { color: var(--muted); font-size: 13px; }
+h3 { font-size: 14px; margin: 18px 0 6px; }
+ol.steps { padding-left: 0; list-style: none; margin: 0; }
+ol.steps li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px;
+  cursor: pointer; font-family: var(--mono); font-size: 14px; }
+ol.steps li.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+ol.steps li span { color: var(--muted); font-family: system-ui, sans-serif; font-size: 12px; margin-right: 8px; }
+ul.evidence { list-style: none; padding: 0; margin: 0; }
+ul.evidence li { padding: 7px 10px; border-left: 3px solid transparent; border-radius: 4px; margin-bottom: 4px; font-size: 14px; }
+ul.evidence li.used { border-left-color: var(--accent); }
+ul.evidence li.lit { background: var(--mark); }
+ul.evidence .tag { font-size: 11px; color: var(--muted); margin-right: 6px; text-transform: uppercase; }
+ul.evidence .table { font-family: var(--mono); font-size: 13px; }
+.unverified { border: 1px dashed var(--line); border-radius: 8px; padding: 6px 12px; margin-top: 12px; }
+details summary { cursor: pointer; color: var(--muted); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; margin: 8px 0 0; }
+dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); word-break: break-all; }
+.feedback { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.feedback button { padding: 5px 12px; font-size: 14px; }
+footer { color: var(--muted); font-size: 12px; padding: 24px 16px 32px; }
+.status { font-size: 12px; color: var(--muted); }
+.status.bad { color: var(--stop); }
+</style>
+</head>
+<body>
+<header>
+  <h1>FinEvidence</h1>
+  <p>Ask a numerical question about a page of a financial report. Every answer shows the facts and the calculation it used, and the system says so when it is not sure.</p>
+  <p class="status" id="status">Checking the answering service…</p>
+</header>
+<main>
+  <section aria-labelledby="ask-heading">
+    <h2 id="ask-heading" style="font-size:16px;margin:0">Your report page</h2>
+    <label for="example">Try a prepared example <small>(from the FinQA dev set)</small></label>
+    <select id="example"><option value="">— choose an example or paste your own below —</option></select>
+    <label for="question">Question</label>
+    <input id="question" maxlength="500" placeholder="e.g. What was the percentage change in revenue from 2008 to 2009?">
+    <div class="field-error" id="question-error"></div>
+    <label for="text">Report text <small>(sentences around the table)</small></label>
+    <textarea id="text" rows="8" placeholder="Paste the narrative text from the report page."></textarea>
+    <div class="field-error" id="text-error"></div>
+    <label for="table">Table <small>(paste from a spreadsheet, or CSV; first row is the header)</small></label>
+    <textarea id="table" rows="7" placeholder="&#9;2009&#9;2008&#10;revenue&#9;$ 1,234&#9;$ 1,082"></textarea>
+    <div class="field-error" id="table-error"></div>
+    <div class="row">
+      <button class="primary" id="ask">Get answer</button>
+      <span class="hint" id="progress"></span>
+    </div>
+  </section>
+  <section aria-live="polite" id="result"><div class="empty">Your answer, its calculation and the evidence will appear here.</div></section>
+</main>
+<footer>
+  Research prototype. Answers are calculations from the text you provide, not financial advice. Confidence figures were measured on the FinQA benchmark only and may not hold for other documents.
+  Numbers written with thousands separators (1,234) are normalized before answering.
+</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const STATES = {
+  answered: ["Answer", "High confidence. On held-out FinQA questions, answers at this level were right about 88% of the time (95% CI 85–91%)."],
+  check_carefully: ["Answer — check carefully", "Lower confidence. About 1 in 5 such answers was wrong on held-out FinQA questions. Verify the calculation against the evidence."],
+  withheld: ["No answer given", ""],
+  cannot_answer: ["Cannot answer", ""],
+};
+const REASONS = {
+  low_confidence: "The system is not confident enough to give a figure.",
+  calculation_failed: "The calculation could not be completed (for example a division by zero or a missing table row).",
+  number_not_in_document: "The calculation used a number that is not in your document, so it was not trusted.",
+  unsupported_question: "This prototype answers numerical questions only, and no calculation could be formed.",
+  service_unavailable: "The answering service is unavailable right now. Nothing was guessed. Try again later.",
+};
+let examples = [];
+let last = null;
+
+fetch("/health").then((r) => r.json()).then((h) => {
+  const ok = h.status === "ok";
+  $("status").textContent = ok ? `Answering service ready (${h.versions.device ?? "local"}).`
+    : "The answering service is not available: answers will not be produced.";
+  $("status").className = "status" + (ok ? "" : " bad");
+}).catch(() => { $("status").textContent = "The answering service cannot be reached."; $("status").className = "status bad"; });
+
+fetch("/examples").then((r) => r.json()).then((list) => {
+  examples = list;
+  for (const [i, e] of list.entries()) $("example").add(new Option(e.title, i));
+});
+
+$("example").addEventListener("change", (event) => {
+  const e = examples[event.target.value];
+  if (!e) return;
+  $("question").value = e.question; $("text").value = e.text; $("table").value = e.table;
+});
+
+function clearErrors() { for (const f of ["question", "text", "table"]) $(f + "-error").textContent = ""; }
+
+$("ask").addEventListener("click", async () => {
+  clearErrors();
+  $("ask").disabled = true;
+  const started = performance.now();
+  $("progress").textContent = "Finding evidence and working out the calculation…";
+  try {
+    const response = await fetch("/answer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: $("question").value, text: $("text").value, table: $("table").value }),
+    });
+    const body = await response.json();
+    if (response.status === 422 && body.detail?.field) {
+      $(body.detail.field + "-error").textContent = body.detail.message;
+      $("progress").textContent = "";
+      return;
+    }
+    last = body;
+    render(body);
+    $("progress").textContent = `Took ${((performance.now() - started) / 1000).toFixed(1)} s.`;
+  } catch (error) {
+    render({ state: "cannot_answer", reason: "service_unavailable" });
+    $("progress").textContent = "";
+  } finally { $("ask").disabled = false; }
+});
+
+function render(r) {
+  const [title, standard] = STATES[r.state];
+  const message = r.state === "answered" || r.state === "check_carefully" ? standard : REASONS[r.reason] ?? "";
+  let html = `<div class="state ${r.state}"><h2>${title}</h2>`;
+  if (r.answer) html += `<div class="figure">${esc(r.answer)}</div>`;
+  html += `<p>${esc(message)}</p></div>`;
+  if (r.answer && r.format_note) html += `<p class="note">${esc(r.format_note)} Exact value: ${esc(r.value)}.</p>`;
+  const steps = r.steps ?? [];
+  const calc = steps.length ? `<h3>Calculation <small class="note">— click a step to see where its numbers came from</small></h3><ol class="steps">${
+    steps.map((s, i) => `<li data-step="${i}"><span>Step ${s.index}</span>${esc(s.words)}</li>`).join("")}</ol>` : "";
+  const evidence = (r.evidence ?? []).length ? `<h3>Evidence the system read <small class="note">— marked facts were used</small></h3><ul class="evidence">${
+    r.evidence.map((e) => `<li data-rank="${e.rank}" class="${e.used ? "used" : ""}"><span class="tag">${e.kind}${e.used ? " · used" : ""}</span><span class="${e.kind}">${esc(e.original)}</span></li>`).join("")}</ul>` : "";
+  if (r.state === "answered" || r.state === "check_carefully") html += calc + evidence;
+  else if (steps.length || evidence) {
+    html += `<details class="unverified"><summary>Show the unverified best guess${r.best_guess ? ` (${esc(r.best_guess)})` : ""} — not an answer</summary>${calc}${evidence}</details>`;
+  }
+  if (r.request_id) {
+    html += `<details style="margin-top:14px"><summary>Details for reviewers</summary><dl>
+      <dt>Program</dt><dd>${esc(r.program)}</dd><dt>Confidence</dt><dd>${esc(r.confidence)}</dd>
+      <dt>Reason</dt><dd>${esc(r.reason)}</dd>${r.calculation_error ? `<dt>Error</dt><dd>${esc(r.calculation_error)}</dd>` : ""}
+      <dt>Time</dt><dd>${esc(JSON.stringify(r.timings))}</dd><dt>Versions</dt><dd>${esc(JSON.stringify(r.versions))}</dd>
+      <dt>Request</dt><dd>${esc(r.request_id)}</dd></dl></details>
+      <div class="feedback"><span class="note">Was this right?</span>
+      <button data-verdict="correct">Correct</button> <button data-verdict="wrong">Wrong</button> <button data-verdict="unsure">Not sure</button>
+      <span class="note" id="thanks"></span></div>`;
+  }
+  $("result").innerHTML = html;
+  for (const li of $("result").querySelectorAll("ol.steps li")) li.addEventListener("click", () => highlight(li));
+  for (const b of $("result").querySelectorAll("[data-verdict]")) b.addEventListener("click", () => sendFeedback(b.dataset.verdict));
+}
+
+function highlight(li) {
+  const step = last.steps[li.dataset.step];
+  const ranks = new Set(step.operands.flatMap((o) => o.facts));
+  const box = li.closest("section, details") ?? $("result");
+  for (const other of box.querySelectorAll("ol.steps li")) other.classList.toggle("active", other === li);
+  for (const fact of box.querySelectorAll("ul.evidence li")) {
+    const rank = Number(fact.dataset.rank);
+    const row = step.operation.startsWith("table_") && last.evidence[rank - 1].used && last.evidence[rank - 1].kind === "table";
+    fact.classList.toggle("lit", ranks.has(rank) || row);
+  }
+}
+
+async function sendFeedback(verdict) {
+  await fetch("/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ request_id: last.request_id, verdict }) });
+  $("thanks").textContent = " Thanks — recorded locally.";
+}
+</script>
+</body>
+</html>

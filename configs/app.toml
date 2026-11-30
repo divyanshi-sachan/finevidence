@@ -1,0 +1,20 @@
+# M5 prototype settings. Paths are relative to the repository root and are ignored by Git;
+# override them with FINEVIDENCE_RETRIEVER_DIR / FINEVIDENCE_ADAPTER_DIR.
+# Thresholds live in finevidence.app.answer and are fixed (selected on dev, measured on test).
+
+[models]
+pretrained = "Qwen/Qwen2.5-1.5B-Instruct"
+retriever_dir = "models/retriever-bert-base-dev-v1/best"
+adapter_dir = "models/generator-qwen2.5-1.5b-lora-top10-v1/best"
+adapter_sha256 = "1646a66b99ae80c1b738420d94b6d589af0b1796b03c9d8cd915ea433a58b4f5"
+device = "auto"  # cuda, mps or cpu
+num_beams = 4
+max_new_tokens = 64
+max_source_tokens = 1024
+
+[server]
+host = "127.0.0.1"
+port = 8000
+request_log = "outputs/app/requests.jsonl"
+feedback_log = "outputs/app/feedback.jsonl"
+examples = "data/processed/demo_examples.json"

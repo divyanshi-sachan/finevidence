@@ -16,6 +16,8 @@ dependencies = ["sympy>=1.12"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.8"]
+# M5 local prototype server (docs/m5-deployment.md); httpx is for the API tests.
+app = ["fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27"]
 research = [
   "ipykernel>=6.29",
   "jupyterlab>=4.0",
