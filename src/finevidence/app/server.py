@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from finevidence.app.document import InputError, parse_document
+from finevidence.app.followup import resolve_followup
 from finevidence.app.pipeline import Pipeline
 
 STATIC = Path(__file__).parent / "static"
@@ -30,6 +31,7 @@ class AnswerRequest(BaseModel):
     question: str = ""
     text: str = ""
     table: str = ""
+    previous_question: str = Field(default="", max_length=500)
 
 
 class FeedbackRequest(BaseModel):
@@ -111,8 +113,20 @@ def create_app(
 
     @app.post("/answer")
     def answer(request: AnswerRequest) -> dict[str, Any]:
+        resolution = resolve_followup(request.question, request.previous_question or None)
+        if resolution.unclear:
+            requests.write(
+                {"event": "answer", "state": "cannot_answer", "reason": "unclear_followup"}
+            )
+            return {
+                "request_id": None,
+                "state": "cannot_answer",
+                "reason": "unclear_followup",
+                "versions": {},
+                "timings": {},
+            }
         try:
-            document = parse_document(request.question, request.text, request.table)
+            document = parse_document(resolution.question, request.text, request.table)
         except InputError as error:
             requests.write({"event": "answer", "state": "invalid_input", "field": error.field})
             raise HTTPException(422, {"field": error.field, "message": error.message}) from error
@@ -128,6 +142,8 @@ def create_app(
         else:
             with lock:
                 response = pipeline.answer(document)
+        if resolution.rewritten:
+            response["interpreted_question"] = resolution.question
         requests.write(
             {
                 "event": "answer",
@@ -137,6 +153,7 @@ def create_app(
                 "confidence": response.get("confidence"),
                 "question_sha": _hash(document.question),
                 "question_chars": len(document.question),
+                "followup_rewritten": resolution.rewritten,
                 "sentences": len(document.sentences),
                 "table_rows": len(document.table),
                 "grouped_numbers": document.grouped_numbers(),

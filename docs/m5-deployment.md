@@ -11,7 +11,7 @@ Status (2026-11-30): **code built and tested with stub models; not yet run with 
 | `GET /` | The web page: question, report text, table, prepared examples, answer card |
 | `GET /health` | `ok` with model versions, or `degraded` (HTTP 503) with the load error |
 | `GET /examples` | Prepared dev examples, if `data/processed/demo_examples.json` exists |
-| `POST /answer` | `{question, text, table}` → answer state, answer, steps, evidence, confidence, timings |
+| `POST /answer` | `{question, text, table, previous_question}` → answer state, answer, steps, evidence, confidence, timings, and `interpreted_question` when a follow-up was rewritten |
 | `POST /feedback` | `{request_id, verdict: correct/wrong/unsure, note}`, stored locally only |
 
 The pipeline is the evaluated system, unchanged: number normalization → BERT cross-encoder (top 10 facts) → Qwen2.5-1.5B-Instruct + LoRA adapter (4 beams, top beam) → FinQA executor → fixed confidence thresholds. Code: `src/finevidence/app/` (`document` input parsing, `answer` states and steps, `pipeline`, `models` torch wrappers, `server`, `evaluate` dev checks).
@@ -33,6 +33,15 @@ The pipeline is the evaluated system, unchanged: number normalization → BERT c
    - `python -m finevidence.app.evaluate parity --retrieve` — the app's own retrieval, end-to-end latency.
    - `python -m finevidence.app.evaluate examples` — writes the prepared examples from the second run.
 
+## Follow-up questions
+
+The page is a chat over one document. A short follow-up is rewritten into a full question from the previous answered one by deterministic rules in `finevidence.app.followup` (no extra model):
+
+- new years — "and 2009?", "for 2006 and 2007": the previous question's years are replaced in order when the counts match;
+- new item — "what about net revenue?": the measured item in the previous question is replaced.
+
+The rewrite is shown above the answer ("Interpreted as …") with an Edit button. A follow-up the rules cannot resolve (e.g. "and why?", or one year where two are needed) returns `cannot_answer` / `unclear_followup` without calling the model and asks for the full question. Full questions pass through unchanged. Changing the document or picking an example starts a new conversation. Accuracy figures shown on the page were measured on full FinQA questions; rewritten follow-ups have not been evaluated separately.
+
 ## Answer states
 
 | State | Rule (top-beam length-normalized log-prob `c`) |
@@ -50,6 +59,7 @@ The operand check is an extra safeguard added for the app; the test-measured cov
 |---|---|
 | Empty or over-long question (> 500 chars), text > 20,000 chars, table > 60 rows or 12 columns, table without a data row, no figures anywhere | HTTP 422 naming the field, message shown under it; the model is not called |
 | Non-numerical question | Cannot answer: "numerical questions only" |
+| Follow-up the rules cannot resolve | Cannot answer: asks for the full question; the model is not called |
 | Execution error, ungrounded operand, low confidence | Withheld; the best guess is shown only collapsed and labelled "unverified — not an answer" |
 | Models fail to load | App stays up; `/health` is 503 and every answer is "service unavailable — nothing was guessed" |
 | Model error during a request | Cannot answer, reason `service_unavailable`, error type logged |
@@ -59,7 +69,7 @@ Not implemented: a hard per-request timeout (generation cannot be interrupted sa
 
 ## Monitoring
 
-`outputs/app/requests.jsonl` gets one line per startup and per answer: state, reason, confidence, stage timings (retrieval, generation, execution, total), input sizes, count of separator-formatted numbers, ungrounded operand count, model versions, and a hash of the question. **No document text or question text is logged.** `outputs/app/feedback.jsonl` holds user verdicts by request id. Review thresholds (manual, not automated): withheld share far outside the dev range, p95 latency above the measured baseline, any `service_unavailable` or startup failure.
+`outputs/app/requests.jsonl` gets one line per startup and per answer: state, reason, confidence, stage timings (retrieval, generation, execution, total), input sizes, count of separator-formatted numbers, ungrounded operand count, whether a follow-up was rewritten, model versions, and a hash of the question. **No document text or question text is logged.** `outputs/app/feedback.jsonl` holds user verdicts by request id. Review thresholds (manual, not automated): withheld share far outside the dev range, p95 latency above the measured baseline, any `service_unavailable` or startup failure.
 
 Cost: local compute only, no paid API; cost per request is its measured compute time.
 

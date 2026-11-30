@@ -109,12 +109,26 @@ def test_api_logs_without_document_text(tmp_path):
         body = client.post("/answer", json={"question": QUESTION, "text": TEXT, "table": TABLE})
         assert body.json()["state"] == "answered"
         assert client.post("/answer", json={"question": "", "text": TEXT}).status_code == 422
+        followup = client.post(
+            "/answer",
+            json={
+                "question": "what about costs?",
+                "previous_question": QUESTION,
+                "text": TEXT,
+                "table": TABLE,
+            },
+        ).json()
+        assert followup["interpreted_question"].endswith("change in costs from 2008 to 2009?")
+        unclear = {"question": "and why?", "previous_question": QUESTION, "text": TEXT}
+        assert client.post("/answer", json=unclear).json()["reason"] == "unclear_followup"
         feedback = {"request_id": body.json()["request_id"], "verdict": "wrong"}
         assert client.post("/feedback", json=feedback).status_code == 200
     logged = log.read_text()
     assert "Revenue was" not in logged and QUESTION not in logged
     assert [json.loads(line)["event"] for line in logged.splitlines()] == [
         "startup",
+        "answer",
+        "answer",
         "answer",
         "answer",
     ]
