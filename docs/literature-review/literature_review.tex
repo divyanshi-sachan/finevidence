@@ -1,0 +1,206 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{iftex}
+\ifXeTeX
+  \usepackage{fontspec}
+  \setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\else
+  \usepackage[T1]{fontenc}
+  \usepackage{newtxtext}
+\fi
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Literature Review: Numerical Question Answering over Financial Reports with FinQA}
+\author{\IEEEauthorblockN{FinEvidence project}}
+\maketitle
+
+\begin{abstract}
+Numerical question answering over financial reports requires a system to locate evidence in tables and narrative text and to carry out multi-step arithmetic over it. This review surveys work on the FinQA benchmark and its relatives: datasets, fine-tuned retriever--generator models, large language model (LLM) prompting and fine-tuning, candidate selection and verification, confidence and abstention, and evidence attribution. A consistent finding is that executing a symbolic program outperforms free-form answer generation. Reported scores, however, are produced under different metrics, splits, scorers and code versions, so we group results by metric and do not rank across metrics. We identify gaps in abstention, inference-time verification and robustness evaluation on FinQA, and position FinEvidence, a small retriever--generator system developed in this project, against them.
+\end{abstract}
+
+\begin{IEEEkeywords}
+financial question answering, numerical reasoning, program generation, retrieval, selective prediction, FinQA
+\end{IEEEkeywords}
+
+\section{Introduction}
+Financial analysts routinely answer questions such as the percentage change of a line item between two fiscal years. Answering them automatically requires finding the relevant table cells and sentences in a long report, choosing the correct operations and computing a numerical answer. FinQA~\cite{chen2021finqa} formalised this task with expert-written questions over earnings reports and gold reasoning programs, and has since become the reference benchmark for hybrid table--text numerical reasoning in finance.
+
+This review covers (i) FinQA and related datasets, (ii) supervised retriever--generator and program-generation methods, (iii) LLM-based approaches, (iv) candidate selection, verification and self-training, (v) confidence, abstention and robustness, and (vi) evidence retrieval, explainability and deployment. Papers were selected because they introduce a FinQA-family dataset, report results on FinQA or a closely related benchmark, or supply a method (verification, selective prediction, attribution, parameter-efficient fine-tuning) that the FinEvidence system relies on or evaluates. Bibliographic details were checked against primary pages where possible; numerical results are taken from the papers or, where stated, from third-party tables.
+
+FinEvidence, the system developed in this project, is used throughout as a point of reference. It combines a fine-tuned BERT-base cross-encoder retriever that selects the top-10 table rows and sentences, a Qwen2.5-1.5B-Instruct~\cite{qwen2024qwen25} program generator fine-tuned with LoRA~\cite{hu2022lora} (rank 16) and decoded with 4-beam search, a deterministic FinQA program executor, and abstention based on the top beam's length-normalised log-probability. Its results come from the project's own experiment log, not from the literature.
+
+\section{Datasets and Benchmarks}
+FinQA~\cite{chen2021finqa} contains 8,281 expert-written question--answer pairs over S\&P~500 earnings reports from 1999--2019, with an official split of 6,251/883/1,147 examples. Each example carries a gold program over ten operations (add, subtract, multiply, divide, greater, exp, and the table operations max, min, sum and average) whose arguments are report numbers or earlier step results, together with annotated supporting facts. Two metrics are defined: execution accuracy, which can overestimate because a wrong program may produce the right number, and program accuracy, which can underestimate because equivalent programs are counted as wrong. Financial experts reached 91.16\% execution and 87.49\% program accuracy, against 50.68\% execution accuracy for crowd workers~\cite{chen2021finqa}.
+
+Label quality is a known caveat: expert program-level agreement in the original paper is 86.76\%~\cite{chen2021finqa}, and FinanceReasoning~\cite{tang2025financereasoning} updated 14.21\% of the FinQA-derived CodeFinQA test items. No re-annotation of the original FinQA test set was found, so this rate is only a proxy.
+
+Table~\ref{tab:datasets} summarises related datasets. TAT-QA~\cite{zhu2021tatqa} and its document-image extension TAT-DQA~\cite{zhu2022tatdqa} are contemporaneous hybrid benchmarks without a FinQA-style DSL. ConvFinQA~\cite{chen2022convfinqa} decomposes FinQA questions into conversations, MultiHiertt~\cite{zhao2022multihiertt} introduces multiple hierarchical tables, and DocFinQA~\cite{reddy2024docfinqa} replaces the curated FinQA context with full filings. DocMath-Eval~\cite{zhao2024docmath}, FinanceMATH~\cite{zhao2024financemath} and BizBench~\cite{krumdick2024bizbench} broaden the evaluation to long documents, finance knowledge and code-format reasoning. FinanceBench~\cite{islam2023financebench} and FinDER~\cite{choi2025finder} target open-book filing QA and retrieval, and FinTextQA~\cite{chen2024fintextqa} covers long-form text answers. General-domain precursors include HybridQA~\cite{chen2020hybridqa}, TabFact~\cite{chen2020tabfact}, WikiTableQuestions~\cite{pasupat2015compositional} and DROP~\cite{dua2019drop}. The evaluation suites PIXIU~\cite{xie2023pixiu} and FinBen~\cite{xie2024finben} include FinQA-family tasks.
+
+\begin{table*}[t]
+\centering
+\caption{FinQA and related datasets. Results are as reported by the cited papers; metrics differ between rows.}
+\label{tab:datasets}
+\begin{tabular}{@{}llp{5.2cm}p{5.4cm}@{}}
+\toprule
+Dataset & Venue & Size and setting & Relation to FinQA \\
+\midrule
+FinQA~\cite{chen2021finqa} & EMNLP 2021 & 8,281 QA; split 6,251/883/1,147; 10-op DSL & Reference benchmark \\
+TAT-QA~\cite{zhu2021tatqa} & ACL-IJCNLP 2021 & 16,552 questions, 2,757 hybrid contexts & Hybrid table--text; TAGOP 58.0 F1 \\
+TAT-DQA~\cite{zhu2022tatdqa} & ACM MM 2022 & 3,067 pages, 16,558 QA pairs & Visually rich document pages \\
+ConvFinQA~\cite{chen2022convfinqa} & EMNLP 2022 & 3,892 conversations, 14,115 questions & Conversational decomposition \\
+MultiHiertt~\cite{zhao2022multihiertt} & ACL 2022 & 10,440 QA, 2,513 documents & Multiple hierarchical tables; MT2Net 38.43 F1 \\
+DocFinQA~\cite{reddy2024docfinqa} & ACL 2024 & 7,437 FinQA questions with full filings & Long-context version of FinQA \\
+DocMath-Eval~\cite{zhao2024docmath} & ACL 2024 & Long specialised documents & Long-document numerical reasoning \\
+FinanceMATH~\cite{zhao2024financemath} & ACL 2024 & 1,200 knowledge-intensive problems & Finance-knowledge reasoning \\
+BizBench~\cite{krumdick2024bizbench} & ACL 2024 & 8 tasks incl.\ CodeFinQA, CodeTAT-QA & Code-format reuse of FinQA \\
+FinanceBench~\cite{islam2023financebench} & arXiv 2023 & 10,231 questions with evidence strings & Open-book filing QA \\
+FinDER~\cite{choi2025finder} & ICLR 2025 Wksp. & 5,703 query--evidence--answer triplets & Realistic retrieval queries \\
+FinanceReasoning~\cite{tang2025financereasoning} & arXiv 2025 & 2,238 problems & Audits FinQA derivatives \\
+FinTextQA~\cite{chen2024fintextqa} & ACL 2024 & 1,262 long-form QA & Text-only background \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Fine-Tuned Retriever--Generator and Program-Generation Methods}
+The FinQANet baseline~\cite{chen2021finqa} has the same overall shape as FinEvidence. A BERT~\cite{devlin2019bert} cross-encoder scores question--fact pairs, with table rows converted to sentences by templates; recall is 89.66\% at top-3 and 93.63\% at top-5. A pretrained encoder with an LSTM decoder then writes a DSL program under grammar constraints, and an executor runs it. Two results shaped the field. Retrieval followed by direct answer generation scored only 0.30 execution accuracy, strong evidence for executor-based programs; and the generator reached 70.00/68.76 with gold facts against 61.24/58.86 with retrieved ones, so retrieval costs about nine points~\cite{chen2021finqa}. On 05/04/2022 the FinQA repository fixed a table-to-text bug that caused a label leak in the retriever, and reported corrected FinQANet (RoBERTa-large) figures of 61.24/58.86, stating that all baselines dropped by a similar amount~\cite{finqa2022repo}. Figures published before that date may therefore be pre-fix values.
+
+Subsequent supervised systems retained the retrieve--generate--execute design. ELASTIC~\cite{zhang2022elastic} separates operator and operand generation with a four-module compiler, allowing operators with more than two operands, and its authors report 68.96 execution and 65.21 program accuracy on FinQA. Third-party tables list substantially lower figures for ELASTIC (62.16/57.54 in APOLLO~\cite{sun2024apollo}; 62.66 in TAT-LLM~\cite{zhu2024tatllm}); the cause of the discrepancy is unresolved. DyRRen~\cite{li2023dyrren} re-ranks retrieved sentences at every decoding step so that the evidence seen by the generator changes as the program grows; APOLLO and TAT-LLM both list it at 63.30 execution accuracy on test~\cite{sun2024apollo,zhu2024tatllm}. APOLLO~\cite{sun2024apollo} adds number-aware negative sampling to the retriever and trains the generator with execution-consistency-based reinforcement learning and target program augmentation, reaching 67.99/65.60 on test as a single model and 71.07/68.94 as an ensemble. Wang et al.~\cite{wang2022finegrained} narrow retrieval to cells and ensemble several generators, reporting 69.79 execution accuracy on the competition's private test set. NAPG~\cite{zhang2022napg} generates operator--operand tuples non-autoregressively and FinMath~\cite{li2022finmath} injects a tree-structured solver, with results reported on MultiHiertt and TAT-QA rather than FinQA.
+
+These systems improve on FinQANet mainly through retrieval and training signals rather than the decoder, and their only selection step is ensembling or step-wise reranking. None of them reports confidence, coverage or abstention.
+
+\section{Large Language Model Approaches}
+\subsection{Prompting}
+Chain-of-thought prompting~\cite{wei2022cot} and self-consistency~\cite{wang2023selfconsistency} improve multi-step reasoning, while Program-of-Thoughts (PoT)~\cite{chen2023pot} and PAL~\cite{gao2023pal} delegate computation to an interpreter. On FinQA, PoT reports Codex at 25.6 with direct answers, 40.4 with CoT and 64.5 with PoT, rising to 68.1 with PoT self-consistency against 44.4 for CoT self-consistency; GPT-4 scores 58.2 with CoT and 74.0 with PoT~\cite{chen2023pot}. The gains come mostly from removing calculation errors, but PoT uses a relaxed evaluation, so these figures are not official execution accuracy. Li et al.~\cite{li2023chatgpt} report GPT-4 at 68.79 zero-shot and 78.03 with CoT on FinQA, listing FinQANet at 68.90, a value that does not match the corrected 61.24~\cite{finqa2022repo} and indicates protocol drift.
+
+\subsection{Domain LLMs}
+BloombergGPT~\cite{wu2023bloomberggpt} and PIXIU/FinMA~\cite{xie2023pixiu} are early finance-specific LLMs, and FinBen~\cite{xie2024finben} provides a broad evaluation suite. Their FinQA-family figures were not checked against primary tables in this review and are therefore not quoted.
+
+\subsection{Fine-Tuned and Distilled LLMs}
+TAT-LLM~\cite{zhu2024tatllm} fine-tunes LLaMA~2 on step-wise extractor, reasoner and executor data with an external executor. On FinQA test it reports 64.60 for the 7B model (65.13 when trained on three datasets) and 76.81 for the 70B model, against 63.91 for GPT-4 in the same table; the paper states that its exact-match metric equals execution accuracy on FinQA. Parameter-efficient fine-tuning in this line builds on LoRA~\cite{hu2022lora} and QLoRA~\cite{dettmers2023qlora}. No reviewed paper reports a LoRA fine-tune of a model under 2B parameters on FinQA with official execution accuracy, which is the FinEvidence setting.
+
+\subsection{Reasoning Models}
+Fino1~\cite{qian2025fino1} fine-tunes Llama-3.1-8B on FinQA reasoning paths, raising its score from 54.13 to 60.87, with GPT-4o at 72.49. Fin-R1~\cite{liu2025finr1} applies supervised fine-tuning followed by GRPO to Qwen2.5-7B-Instruct and reports 76.0 on FinQA, against 60.0 for the base model. Both papers score sampled subsets with LLM-assisted answer matching, and they disagree on the same model (DeepSeek-R1 at 65.13 in Fino1 and 71.0 in Fin-R1), so their numbers are not comparable with official execution accuracy.
+
+\section{Candidate Selection, Verification and Self-Training}
+Methods for choosing among candidate programs are well developed outside finance. LEVER~\cite{ni2023lever} trains a verifier on the input, program and execution result, reranks by the verifier score combined with the generation probability, and aggregates programs with the same result, reporting gains of 4.6--10.9\% over execution-error pruning on SQL, table QA, math and Python tasks. Outcome verifiers~\cite{cobbe2021training}, process supervision~\cite{lightman2024verify}, self-consistency voting~\cite{wang2023selfconsistency} and agreement with generated tests~\cite{chen2023codet} complete this toolkit. Self-training with model-generated rationales or filtered samples, as in STaR~\cite{zelikman2022star} and rejection-sampling fine-tuning~\cite{yuan2023scaling}, improves mathematical reasoning in general domains.
+
+On FinQA, APOLLO uses execution consistency only during training~\cite{sun2024apollo}, and PoT's self-consistency gains are the only reported FinQA evidence on sampling and voting~\cite{chen2023pot}. No reviewed paper evaluates an inference-time verifier or reranker on FinQA. FinEvidence evaluated four such components on dev: executor-filtered self-training, a rule-based candidate selector, a feature-based reranker and a trained LoRA verifier. None was adopted; the verifier selected correct answers for 376 of 883 dev questions, significantly below the baseline generator under a paired exact McNemar test~\cite{mcnemar1947note}.
+
+\section{Confidence, Abstention and Robustness}
+Selective prediction rests on the risk--coverage framework of El-Yaniv and Wiener~\cite{elyaniv2010foundations} and its application to deep networks by Geifman and El-Yaniv~\cite{geifman2017selective}. In QA, Kamath et al.~\cite{kamath2020selective} show that a trained calibrator outperforms thresholding on softmax probability under domain shift, Jiang et al.~\cite{jiang2021know} show that pretrained generative models are poorly calibrated for QA and that post-hoc methods help, and Kadavath et al.~\cite{kadavath2022language} study self-evaluation by LLMs. No reviewed paper reports abstention, calibration or coverage-conditioned accuracy on FinQA, and no canonical reference was found for length-normalised log-probability as a confidence score.
+
+Robustness evidence is also thin. Bhandari et al.~\cite{bhandari2024robustness} perturb tables in WTQ, TAT-QA and SCITAB and find that instruction tuning and scale help, but FinQA is not covered. Existing error analyses attribute about 15\% of FinQANet errors to retrieval~\cite{chen2021finqa}. For comparing systems on the same items, paired significance testing~\cite{dror2018hitchhiker} and McNemar's test~\cite{mcnemar1947note} are the standard references.
+
+\section{Evidence Retrieval, Explainability and Deployment}
+FinQA's retriever follows BERT cross-encoder reranking~\cite{nogueira2019passage,devlin2019bert}; dense retrieval~\cite{karpukhin2020dense} and retrieval-augmented generation~\cite{lewis2020rag} are the main alternatives. Table encoders such as TaPas~\cite{herzig2020tapas}, TaBERT~\cite{yin2020tabert} and TAPEX~\cite{liu2022tapex} offer alternatives to template linearisation. Work on numeracy~\cite{wallace2019numeracy,thawani2021representing} explains why language models perform arithmetic poorly and why executing a program helps. When the gold report is not provided, retrieval becomes the dominant bottleneck: in FinanceBench, GPT-4-Turbo with a shared vector store fails or refuses 81\% of questions~\cite{islam2023financebench}, and Kobeissi and Langlais~\cite{kobeissi2026decomposing} find that the correct filing is often retrieved while the answering page or chunk is missed.
+
+For explainability, attribution to identified sources has been formalised by Rashkin et al.~\cite{rashkin2023measuring} and operationalised for model outputs by Bohnet et al.~\cite{bohnet2022attributed} and ALCE~\cite{gao2023alce}. Jacovi and Goldberg~\cite{jacovi2020faithful} distinguish faithfulness from plausibility, and Bansal et al.~\cite{bansal2021whole} find that explanations increase acceptance of AI recommendations regardless of their correctness. An executed program with cited rows is therefore a faithful account of how an answer was computed but not evidence that it is correct, which motivates pairing evidence display with abstention. Deployment evidence in the literature is self-reported; FinSage~\cite{wang2025finsage}, for example, describes a production RAG system for filings without a user study of decision quality.
+
+\section{Comparative Results}
+Scores across papers are not directly comparable: metric, split, scorer, tolerance and code version all differ. Tables~\ref{tab:exe}--\ref{tab:judge} therefore group results by the metric under which they were reported, and no ranking is implied across tables. FinEvidence results are from this project and are labelled as such.
+
+\begin{table}[t]
+\centering
+\caption{Official execution (Exe) and program (Prog) accuracy, FinQA official split. Third-party values are marked with their source.}
+\label{tab:exe}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+System & Dev Exe/Prog & Test Exe/Prog \\
+\midrule
+FinQANet, corrected~\cite{finqa2022repo} & -- & 61.24/58.86 \\
+FinQANet, gold facts~\cite{chen2021finqa} & -- & 70.00/68.76 \\
+Retriever + direct gen.~\cite{chen2021finqa} & -- & 0.30/-- \\
+ELASTIC, authors~\cite{zhang2022elastic} & -- & 68.96/65.21$^{a}$ \\
+ELASTIC, per~\cite{sun2024apollo} & 65.00/61.00 & 62.16/57.54 \\
+DyRRen, per~\cite{sun2024apollo} & 66.82/63.87 & 63.30/61.29 \\
+APOLLO, single~\cite{sun2024apollo} & 69.70/65.91 & 67.99/65.60 \\
+APOLLO, ensemble~\cite{sun2024apollo} & 72.91/70.83 & 71.07/68.94 \\
+TabT5 ensemble, per~\cite{sun2024apollo} & -- & 70.79/68.00 \\
+Human experts~\cite{chen2021finqa} & -- & 91.16/87.49 \\
+\midrule
+\textbf{FinEvidence (this project)} & \textbf{70.78/--}$^{b}$ & \textbf{69.05/--}$^{c}$ \\
+\bottomrule
+\multicolumn{3}{@{}p{0.95\columnwidth}@{}}{\footnotesize $^{a}$Split as stated in the abstract; third-party re-reports are lower. $^{b}$625/883. $^{c}$Single frozen test run, 95\% CI 66.3--71.7; Exe only.}
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Exact match on FinQA test as reported by TAT-LLM~\cite{zhu2024tatllm} (stated to equal Exe), and FinQA private test set Exe.}
+\label{tab:em}
+\begin{tabular}{@{}lc@{}}
+\toprule
+System & Score \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{EM, FinQA test (TAT-LLM table)}} \\
+FinQANet & 61.24 \\
+ELASTIC & 62.66 \\
+DyRRen & 63.30 \\
+GPT-4 & 63.91 \\
+TAT-LLM-7B & 64.60 \\
+TAT-LLM-70B & 76.81 \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Exe, FinQA private test set}} \\
+Fine-grained retriever + ensemble~\cite{wang2022finegrained} & 69.79 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Accuracy under relaxed or paper-specific protocols on FinQA. Not comparable with Tables~\ref{tab:exe} or~\ref{tab:em}.}
+\label{tab:relaxed}
+\begin{tabular}{@{}llc@{}}
+\toprule
+Protocol & System & Acc. \\
+\midrule
+PoT relaxed~\cite{chen2023pot} & Codex, CoT-SC & 44.4 \\
+ & Codex, PoT-SC & 68.1 \\
+ & GPT-4, CoT & 58.2 \\
+ & GPT-4, PoT & 74.0 \\
+Li et al.~\cite{li2023chatgpt} & GPT-4, zero-shot & 68.79 \\
+ & GPT-4, CoT & 78.03 \\
+ & FinQANet (as listed) & 68.90 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{LLM-assisted answer matching on sampled FinQA subsets. Not comparable with any other table or with each other.}
+\label{tab:judge}
+\begin{tabular}{@{}llc@{}}
+\toprule
+Source & System & Acc. \\
+\midrule
+Fino1~\cite{qian2025fino1} & Llama-3.1-8B & 54.13 \\
+ & Fino1-8B & 60.87 \\
+ & GPT-4o & 72.49 \\
+ & DeepSeek-R1 & 65.13 \\
+Fin-R1~\cite{liu2025finr1} & Qwen2.5-7B-Instruct & 60.0 \\
+ & Fin-R1 & 76.0 \\
+ & DeepSeek-R1 & 71.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+FinEvidence's test result is on the official 1,147-item split with execution accuracy and is therefore comparable only with Table~\ref{tab:exe}, with the caveat that other papers' scorers and code versions were not audited. Among single models listed there, it lies above DyRRen (63.30) and APOLLO (67.99), near ELASTIC's self-reported 68.96, and below the ensembles. This is descriptive; no paired test against those systems is possible without their per-item predictions. At the primary abstention threshold, chosen on dev, FinEvidence answers 51.35\% of test questions with 88.29\% accuracy.
+
+\section{Research Gaps and Positioning of FinEvidence}
+Five gaps emerge. First, no reviewed paper reports abstention or coverage-conditioned accuracy on FinQA, despite an established selective-prediction literature~\cite{elyaniv2010foundations,geifman2017selective,kamath2020selective}; FinEvidence reports 88.29\% accuracy at 51.35\% coverage on test, a first operating point rather than an improvement over a published baseline. Second, inference-time verification and reranking, effective in code and math~\cite{ni2023lever,cobbe2021training}, have not been evaluated on FinQA; FinEvidence contributes negative evidence from a verifier, a reranker, a rule-based selector and self-training. Third, verified LLM results on FinQA use 7B--70B models or LLM-judge scoring~\cite{zhu2024tatllm,qian2025fino1,liu2025finr1}; FinEvidence uses a 1.5B LoRA model under the official metric. Fourth, protocol hygiene is weak: the field has a label-leak fix~\cite{finqa2022repo}, conflicting numbers for the same baselines~\cite{zhang2022elastic,sun2024apollo,zhu2024tatllm,li2023chatgpt} and relaxed scorers~\cite{chen2023pot}; FinEvidence tuned only on dev, ran the test set once and compared systems with paired exact McNemar tests~\cite{mcnemar1947note}. Fifth, attribution work~\cite{rashkin2023measuring,gao2023alce} does not address program-execution settings, where FinEvidence presents calculation steps with retrieved evidence.
+
+FinEvidence does not close several gaps: full-filing retrieval as in DocFinQA and FinanceBench~\cite{reddy2024docfinqa,islam2023financebench}, a FinQA perturbation suite, comparison of a learned calibrator with raw log-probability~\cite{kamath2020selective}, and any user study. Its prototype should be regarded as a research demonstrator rather than a deployable system.
+
+\section{Conclusion}
+The literature settles that executing a program is better than free-form generation for FinQA~\cite{chen2021finqa,chen2023pot}. Supervised and LLM systems now report scores from the high 60s to the high 70s, a band in which differences of one or two points are within the variation introduced by scorers, code versions and splits. The open question has therefore moved from raw accuracy to knowing when an answer can be trusted. FinEvidence's contribution is best read in that light: a small open model under the official metric, an abstention operating point where none has been published, and documented negative results for verification and self-training at this scale.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
