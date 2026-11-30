@@ -27,12 +27,16 @@ The pipeline is the evaluated system, unchanged: number normalization → BERT c
    - Retriever: kernel `divyanshi92/finevidence-m4-retriever-rerun` (the accepted rerun used for the test evaluation), `models/retriever-bert-base-dev-v1/best/` → same path.
    - Base model `Qwen/Qwen2.5-1.5B-Instruct` downloads from Hugging Face on first start (about 3 GB).
    - Other locations: set `FINEVIDENCE_ADAPTER_DIR` and `FINEVIDENCE_RETRIEVER_DIR`.
-3. Run `python -m finevidence.app` and open the printed address. Device is chosen automatically (CUDA, then Apple MPS, then CPU); set `device` in `configs/app.toml` to force one.
-4. Optional checks (dev only, need `data/raw/dev.json`):
+3. Data and prepared examples (dev only; ignored by Git):
+   ```bash
+   python -c "from pathlib import Path; from finevidence.data.acquisition import download_finqa_splits; print(download_finqa_splits(Path('data/raw'), ('dev',)))"
+   python -m finevidence.app.demo_examples
+   ```
+4. Run `python -m finevidence.app` and open the printed address. Device is chosen automatically (CUDA, then Apple MPS, then CPU); set `device` in `configs/app.toml` to force one.
+5. Optional checks (dev only, need `data/raw/dev.json`):
    - `python -m finevidence.app.evaluate parity` — replays saved Notebook 17 retrieval; expect 625/883 and the same top beams, up to device numerics.
    - `python -m finevidence.app.evaluate parity --retrieve` — the app's own retrieval, end-to-end latency.
-   - `python -m finevidence.app.evaluate examples` — writes the prepared examples from the second run.
-
+   
 ## Follow-up questions
 
 The page is a chat over one document. A short follow-up is rewritten into a full question from the previous answered one by deterministic rules in `finevidence.app.followup` (no extra model):
