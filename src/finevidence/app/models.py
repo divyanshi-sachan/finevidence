@@ -76,9 +76,11 @@ class LoraProgramGenerator:
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
         base = AutoModelForCausalLM.from_pretrained(
-            pretrained, torch_dtype=torch.float16 if self.fp16 else torch.float32
+            pretrained, dtype=torch.float16 if self.fp16 else torch.float32
         )
-        self.model = PeftModel.from_pretrained(base, adapter_dir).to(device).eval()
+        # Merging the adapter into the base weights computes the same function with less work.
+        merged = PeftModel.from_pretrained(base, adapter_dir).merge_and_unload()
+        self.model = merged.to(device).eval()
         self.model.config.use_cache = True
         self.marker_ids = self.tokenizer(PROGRAM_MARKER, add_special_tokens=False).input_ids
 
