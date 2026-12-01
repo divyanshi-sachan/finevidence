@@ -25,7 +25,12 @@ research = [
   "numpy>=1.26",
   "pandas>=2.2",
   "scikit-learn>=1.4",
+  # Exact binomial (McNemar) tests in the evaluation notebooks.
+  "scipy>=1.11",
 ]
+
+# Experiment tracking: every run logs commit, config, dataset manifest SHA and metrics.
+tracking = ["mlflow>=2.14"]
 
 # GPU model training (Notebooks 10-11). Kept separate so CPU setup and tests stay light.
 # Lower bounds only: Colab/Kaggle ship CUDA builds of torch that should not be replaced.

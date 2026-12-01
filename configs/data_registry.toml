@@ -1,0 +1,161 @@
+# FinEvidence v2 Data Acquisition Registry (Milestone 1). Human-readable: docs/data-registry.md.
+# Audited 2026-12-01. `licence_evidence` names what was actually read; "unverified" marks gaps.
+# Probe: python -m finevidence.datasets.probe <probe_id>  (test files only with --include-test;
+# files > 1 GB only with --allow-large; 60 s HTTP timeout).
+
+[policy]
+bundle_sec_documents = false        # no complete SEC documents or third-party exhibits until rights are checked
+release_ships = "identifiers (CIK, accession, URL) + derived annotations where document rights are unclear"
+sec_user_agent_env = "SEC_USER_AGENT"
+sec_max_requests_per_second = 10
+test_splits = "counting only"
+financebench = "evaluation-only, never merged"
+
+[[source]]
+name = "FinQA"
+probe_id = "finqa"
+location = "https://github.com/czyssrs/FinQA (dataset/)"
+version = "git 0f16e2867befa6840783e58be38c9efb9229d742"
+sha256 = { train = "49f237eb9779b569473b26b08048867d04635a7cc39ad6a7a5664c55bb428db6", dev = "a847fb7e0d61a3125a1e2909852df6b89f1ee64d2c5ff1bf689e332214deee51", test = "831dbfb2e785dbc227f895ce3f24046433467aec67b09db2bd6ac7692a8a30dc" }
+size = "train 6251 / dev 883 records (probed); test 1147 (docs/dataset-card.md)"
+data_type = "QA over one report page: pre_text, table, post_text"
+licence = "MIT"
+licence_evidence = "repo LICENSE (MIT, 2021 Zhiyu Chen); README silent; paper Ethics: annotations published on CDLA-Permissive FinTabNet data (CDLA §1.5, §1.9)"
+data_scope_uncertainty = "MIT text names software; no explicit author statement that the data is MIT"
+underlying_documents = "S&P 500 earnings reports via FinTabNet; rights not covered by MIT grant"
+annotations = ["program", "gold_inds evidence", "exe_ans"]
+tracks = ["program", "evidence"]
+overlap = "root of ConvFinQA, DocFinQA, CodeFinQA"
+suitability = "train/dev; upstream test -> test only"
+
+[[source]]
+name = "ConvFinQA"
+probe_id = "convfinqa"
+location = "https://github.com/czyssrs/ConvFinQA (data.zip)"
+version = "git cf3eed2d5984960bf06bb8145bcea5e80b0222a6"
+sha256 = { data_zip = "d764271fae60d81b62e6d58dfc481807ebc8cfbcd633811241723c4a2101072a" }
+size = "conversations train 3037 / dev 421 / test_private 434 (no answers); turns 11104 / 1490 / 1521"
+data_type = "multi-turn QA over FinQA pages"
+licence = "MIT"
+licence_evidence = "repo LICENSE (MIT, 2022 Zhiyu Chen); README and paper contain no data licence statement"
+underlying_documents = "same FinQA/FinTabNet pages"
+annotations = ["turn programs", "annotation"]
+tracks = ["program"]
+overlap = "every train/dev filename is a FinQA filename; ConvFinQA train ⊂ FinQA train (1588/1588 files), dev ⊂ FinQA dev (218/218)"
+suitability = "train/dev as linked FinQA derivatives (dedup by filename); test private"
+
+[[source]]
+name = "DocFinQA"
+probe_id = "docfinqa"
+location = "https://huggingface.co/datasets/kensho/DocFinQA"
+version = "hf 64ebaff62f692495bcc182f45cf9a9606251b19b"
+sha256 = { train = "ab59345df17638ebd59402adeab07b0768563a670cfb3538aea97cfdefb93f31", dev = "f8b69c455c6772320caf42544eaf802fbabdc716fecd12c938356fbe0635deb9", test = "0ebf95ccc719e72f45333e256928c90e8fa7a9a81f226dcb38ad7b3a48a3ff42" }
+size = "train 5735 (Program 4323), dev 780 (Program 4) probed; median context ~66k/65k words; test 581 MB not downloaded"
+data_type = "FinQA questions with full SEC filing text as context"
+licence = "MIT (Hub card tag only)"
+licence_evidence = "README YAML `license: mit`; no LICENSE file; card has no prose"
+underlying_documents = "full SEC filings embedded -> falls under bundle policy"
+annotations = ["Answer", "Program (train 4323/5735, dev 4/780)"]
+tracks = ["answer-only (long document)"]
+overlap = "dev 780/780 in FinQA dev; train 5735/5735 in FinQA train (21 strings also in FinQA dev, 7 in test: shared generic wordings)"
+suitability = "long-document retrieval train/dev/eval linked to FinQA ids; do not redistribute Context"
+
+[[source]]
+name = "TAT-QA"
+probe_id = "tatqa"
+location = "https://github.com/NExTplusplus/TAT-QA (dataset_raw/)"
+version = "git 870accc41953dcde885aabeb963d94aabdc0fbc3"
+sha256 = { train = "2df6e722cdbaaa37efcbfb280f5c9a15be29a6ec18f618ef936fe63cc6d07c69", dev = "8da095a819af6db3c14877c6df2d4d29960e41d1a63dd1fa853507bd2a616af5", test_gold = "unpinned (not downloaded)" }
+size = "train 2201 contexts / 13215 questions; dev 278 / 1668 (probed)"
+data_type = "hybrid table + paragraphs from annual reports"
+licence = "CC BY 4.0 (dataset); MIT (repo LICENSE)"
+licence_evidence = "README License section + project page: CC BY 4.0 (added 2024-02-14, commit c915d50); paper abstract: noncommercial use"
+licence_conflict = "paper says noncommercial; latest author statement CC BY 4.0; confirm with authors"
+underlying_documents = "~500 reports from annualreports.com (paper); rights unverified"
+annotations = ["derivation (formula text)", "answer_from", "rel_paragraphs", "scale"]
+tracks = ["evidence", "answer-only"]
+overlap = "text overlap (>=50% 12-gram shingles): train 3/2201 with FinQA train, 0 dev, 0 test; dev 0/278"
+suitability = "train/dev; derivation is not a FinQA DSL program -> no invented programs"
+
+[[source]]
+name = "MultiHiertt"
+probe_id = "multihiertt"
+location = "https://huggingface.co/datasets/yilunzhao/MultiHiertt (README points to a Google Drive folder)"
+version = "hf f18473da528dede3d9ce2274366d9ee8102ea0fd"
+sha256 = { train = "dc17d75b5b3d155a44522bf8f9c2660afea60c7f5cf55048ccf0f927332f99c7", dev = "0100d9d6832901d0c8ffa3141e548e51c98ecf3ac144407f90d8182ab3bcb0a7", test = "15bfe9cc1241e29050a5bcaf7b9639d6907e7895cd07a1f1b874c2fda905ad01" }
+size = "train 7830 / dev 1044 (probed)"
+data_type = "multiple hierarchical tables + paragraphs"
+licence = "MIT"
+licence_evidence = "GitHub psunlpgroup/MultiHiertt LICENSE (Copyright (c) 2022 Penn State NLP Group) + HF tag license:mit; HF mirror is by an author account, equivalence to the Drive copy unverified"
+underlying_documents = "FinTabNet-derived reports (paper claim, unverified)"
+annotations = ["program", "table_evidence", "text_evidence", "question_type"]
+tracks = ["program", "evidence"]
+overlap = "text overlap (>=50% 12-gram shingles): train 283 docs vs FinQA train, 33 vs dev, 9 vs test; dev 30 / 4 / 0"
+executor_check = "train 6306/6306 and dev 842/842 programs execute and equal answer at 5 dp; 1524/202 span_selection without program"
+suitability = "train/dev; FinQA-overlapping docs follow the FinQA split or are dropped"
+
+[[source]]
+name = "FinTabNet"
+probe_id = ""
+location = "IBM Data Asset eXchange (original); https://huggingface.co/datasets/bsmock/FinTabNet.c (cleaned)"
+version = "FinTabNet.c hf e5673a90b98d02c4832f9e836d72762f0e8933a0; original unpinned"
+sha256 = {}
+size = "not downloaded (multi-GB PDF/structure archives)"
+data_type = "table structure recognition (PDF pages + cell structure)"
+licence = "FinTabNet.c: CDLA-Permissive-2.0 (card tag); original: CDLA-Permissive-1.0 per FinTabNet.c card, not read at source"
+licence_evidence = "FinTabNet.c README; original IBM page not read"
+underlying_documents = "S&P 500 annual-report PDFs (bundled)"
+annotations = ["table cell structure"]
+tracks = []
+overlap = "source pages of FinQA"
+suitability = "exclude from QA release; possible ingestion/table-parser evaluation only"
+
+[[source]]
+name = "SEC EDGAR"
+probe_id = "sec_edgar"
+location = "https://www.sec.gov/files/company_tickers.json; https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json; https://data.sec.gov/submissions/CIK##########.json"
+version = "live, unversioned; record retrieval date + SHA-256 per file"
+sha256 = {}
+size = "company_tickers.json: 10358 records (cik_str, ticker, title all complete), 792983 bytes, sha256 e7c4b10f0d1e52e297fa568f45895ae795136bc5424d109a7bd2a5ac775dae9b, retrieved 2026-12-01"
+probe_scope = "company_tickers.json only (connectivity check); submissions, Company Facts and archives NOT probed"
+data_type = "filings (HTML/iXBRL) and Company Facts XBRL JSON"
+licence = "public information; may be copied or further distributed without SEC permission; cite SEC; no seal/logos/trademarks"
+licence_evidence = "sec.gov/privacy Website Dissemination (reviewed 2023-11-29), read 2026-12-01; no third-party exhibit caveat"
+fair_access = "<=10 req/s total (developer-resources, 2025-03-10); declare User-Agent (accessing-edgar-data)"
+underlying_documents = "filings can contain third-party exhibits -> bundle policy applies"
+annotations = []
+tracks = ["synthetic program (XBRL templates, Phase 1)"]
+overlap = "FinQA/DocFinQA reports are EDGAR filings"
+suitability = "train/dev for synthetic; ship identifiers + derived facts"
+
+[[source]]
+name = "BizBench (incl. CodeFinQA)"
+probe_id = "bizbench"
+location = "https://huggingface.co/datasets/kensho/bizbench"
+version = "hf 0a793f2f886156902c72b4a22cab82bb9dceaecf"
+sha256 = { train = "d0af1868ac46b082f153981b813b97b78707153b7a5cd872b30490bec47b3cc1", test = "a3b5bec29e12df3e58869526a19e96701541c5831b62dab9f9d7e37ab75f397c" }
+size = "train 14377: SEC-NUM 6846, CodeFinQA 4668, CodeTAT-QA 2856, FinCode 7 (pandas read)"
+data_type = "QA with Python program answers; SEC-NUM is span extraction"
+licence = "Apache-2.0 (Hub card tag)"
+licence_evidence = "README YAML `license: apache-2.0`; no LICENSE/NOTICE file"
+underlying_documents = "SEC filings / FinQA / TAT-QA contexts"
+annotations = ["program (Python, 7531/14377)"]
+tracks = ["program (Python)", "answer-only"]
+overlap = "CodeFinQA train questions ⊂ FinQA train+dev (4668/4668); CodeTAT-QA derives from TAT-QA"
+suitability = "SEC-NUM train candidate; CodeFinQA/CodeTAT-QA link to parents, no new items; Apache-2.0 needs change notice"
+
+[[source]]
+name = "FinanceBench"
+probe_id = "financebench"
+location = "https://huggingface.co/datasets/PatronusAI/financebench"
+version = "hf e04404e3a97f69f79c14d42f24981a1c9c3bcd18"
+sha256 = { financebench_merged = "7a1c81789e0fd2f1c37057a7ec0097756d726b05e7228e68e57db8e18c54fd0b" }
+size = "150 records (open sample)"
+data_type = "open-book QA over full 10-K/10-Q/8-K documents"
+licence = "CC BY-NC 4.0"
+licence_evidence = "README YAML `license: cc-by-nc-4.0`"
+underlying_documents = "linked by doc_link, not bundled"
+annotations = ["evidence", "justification (100/150)"]
+tracks = ["answer-only"]
+overlap = "not measured"
+suitability = "evaluation-only; never merged (non-commercial)"
