@@ -20,7 +20,8 @@ sha256 = { train = "49f237eb9779b569473b26b08048867d04635a7cc39ad6a7a5664c55bb42
 size = "train 6251 / dev 883 records (probed); test 1147 (docs/dataset-card.md)"
 data_type = "QA over one report page: pre_text, table, post_text"
 licence = "MIT"
-licence_evidence = "repo LICENSE file (Copyright (c) 2021 Zhiyu Chen); scope code vs data not stated"
+licence_evidence = "repo LICENSE (MIT, 2021 Zhiyu Chen); README silent; paper Ethics: annotations published on CDLA-Permissive FinTabNet data (CDLA §1.5, §1.9)"
+data_scope_uncertainty = "MIT text names software; no explicit author statement that the data is MIT"
 underlying_documents = "S&P 500 earnings reports via FinTabNet; rights not covered by MIT grant"
 annotations = ["program", "gold_inds evidence", "exe_ans"]
 tracks = ["program", "evidence"]
@@ -36,7 +37,7 @@ sha256 = { data_zip = "d764271fae60d81b62e6d58dfc481807ebc8cfbcd633811241723c4a2
 size = "conversations train 3037 / dev 421 / test_private 434 (no answers); turns 11104 / 1490 / 1521"
 data_type = "multi-turn QA over FinQA pages"
 licence = "MIT"
-licence_evidence = "repo LICENSE file (Copyright (c) 2022 Zhiyu Chen)"
+licence_evidence = "repo LICENSE (MIT, 2022 Zhiyu Chen); README and paper contain no data licence statement"
 underlying_documents = "same FinQA/FinTabNet pages"
 annotations = ["turn programs", "annotation"]
 tracks = ["program"]
@@ -49,15 +50,15 @@ probe_id = "docfinqa"
 location = "https://huggingface.co/datasets/kensho/DocFinQA"
 version = "hf 64ebaff62f692495bcc182f45cf9a9606251b19b"
 sha256 = { train = "ab59345df17638ebd59402adeab07b0768563a670cfb3538aea97cfdefb93f31", dev = "f8b69c455c6772320caf42544eaf802fbabdc716fecd12c938356fbe0635deb9", test = "0ebf95ccc719e72f45333e256928c90e8fa7a9a81f226dcb38ad7b3a48a3ff42" }
-size = "dev 780 records, 496 MB, median context 65k words (probed); train 3.6 GB and test 581 MB not downloaded"
+size = "train 5735 (Program 4323), dev 780 (Program 4) probed; median context ~66k/65k words; test 581 MB not downloaded"
 data_type = "FinQA questions with full SEC filing text as context"
 licence = "MIT (Hub card tag only)"
 licence_evidence = "README YAML `license: mit`; no LICENSE file; card has no prose"
 underlying_documents = "full SEC filings embedded -> falls under bundle policy"
-annotations = ["Answer", "Program (4/780 non-empty in dev)"]
+annotations = ["Answer", "Program (train 4323/5735, dev 4/780)"]
 tracks = ["answer-only (long document)"]
-overlap = "dev questions ⊂ FinQA dev (780/780 exact match)"
-suitability = "dev/eval for long-document retrieval; do not redistribute Context; train not yet probed"
+overlap = "dev 780/780 in FinQA dev; train 5735/5735 in FinQA train (21 strings also in FinQA dev, 7 in test: shared generic wordings)"
+suitability = "long-document retrieval train/dev/eval linked to FinQA ids; do not redistribute Context"
 
 [[source]]
 name = "TAT-QA"
@@ -67,12 +68,13 @@ version = "git 870accc41953dcde885aabeb963d94aabdc0fbc3"
 sha256 = { train = "2df6e722cdbaaa37efcbfb280f5c9a15be29a6ec18f618ef936fe63cc6d07c69", dev = "8da095a819af6db3c14877c6df2d4d29960e41d1a63dd1fa853507bd2a616af5", test_gold = "unpinned (not downloaded)" }
 size = "train 2201 contexts / 13215 questions; dev 278 / 1668 (probed)"
 data_type = "hybrid table + paragraphs from annual reports"
-licence = "MIT"
-licence_evidence = "repo LICENSE file (Copyright (c) 2021 Fengbin Zhu); README gives no separate data licence"
-underlying_documents = "annual reports, companies not identified in the files; rights unverified"
+licence = "CC BY 4.0 (dataset); MIT (repo LICENSE)"
+licence_evidence = "README License section + project page: CC BY 4.0 (added 2024-02-14, commit c915d50); paper abstract: noncommercial use"
+licence_conflict = "paper says noncommercial; latest author statement CC BY 4.0; confirm with authors"
+underlying_documents = "~500 reports from annualreports.com (paper); rights unverified"
 annotations = ["derivation (formula text)", "answer_from", "rel_paragraphs", "scale"]
 tracks = ["evidence", "answer-only"]
-overlap = "none expected with FinQA (different collection); not measured"
+overlap = "text overlap (>=50% 12-gram shingles): train 3/2201 with FinQA train, 0 dev, 0 test; dev 0/278"
 suitability = "train/dev; derivation is not a FinQA DSL program -> no invented programs"
 
 [[source]]
@@ -88,8 +90,9 @@ licence_evidence = "GitHub psunlpgroup/MultiHiertt LICENSE (Copyright (c) 2022 P
 underlying_documents = "FinTabNet-derived reports (paper claim, unverified)"
 annotations = ["program", "table_evidence", "text_evidence", "question_type"]
 tracks = ["program", "evidence"]
-overlap = "possible report-level overlap with FinQA via FinTabNet; not measured"
-suitability = "train/dev after report-level dedup; program DSL compatibility unverified"
+overlap = "text overlap (>=50% 12-gram shingles): train 283 docs vs FinQA train, 33 vs dev, 9 vs test; dev 30 / 4 / 0"
+executor_check = "train 6306/6306 and dev 842/842 programs execute and equal answer at 5 dp; 1524/202 span_selection without program"
+suitability = "train/dev; FinQA-overlapping docs follow the FinQA split or are dropped"
 
 [[source]]
 name = "FinTabNet"
@@ -113,11 +116,12 @@ probe_id = "sec_edgar"
 location = "https://www.sec.gov/files/company_tickers.json; https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json; https://data.sec.gov/submissions/CIK##########.json"
 version = "live, unversioned; record retrieval date + SHA-256 per file"
 sha256 = {}
-size = "not probed (SEC_USER_AGENT not set in this session)"
+size = "company_tickers.json: 10358 records (cik_str, ticker, title all complete), 792983 bytes, sha256 e7c4b10f0d1e52e297fa568f45895ae795136bc5424d109a7bd2a5ac775dae9b, retrieved 2026-12-01"
 probe_scope = "company_tickers.json only (connectivity check); submissions, Company Facts and archives NOT probed"
 data_type = "filings (HTML/iXBRL) and Company Facts XBRL JSON"
-licence = "US government public data; SEC states site information may be copied or distributed (per prior report, not re-read)"
-licence_evidence = "unverified this session"
+licence = "public information; may be copied or further distributed without SEC permission; cite SEC; no seal/logos/trademarks"
+licence_evidence = "sec.gov/privacy Website Dissemination (reviewed 2023-11-29), read 2026-12-01; no third-party exhibit caveat"
+fair_access = "<=10 req/s total (developer-resources, 2025-03-10); declare User-Agent (accessing-edgar-data)"
 underlying_documents = "filings can contain third-party exhibits -> bundle policy applies"
 annotations = []
 tracks = ["synthetic program (XBRL templates, Phase 1)"]
