@@ -46,6 +46,8 @@ python -m pip install --upgrade pip
 python -m pip install -e '.[dev,research]'
 ```
 
+Or reproduce the locked environment exactly with [uv](https://docs.astral.sh/uv/): `uv sync --locked --extra dev --extra research` (add `--extra model --extra app --extra tracking` as needed), and enable the commit hooks with `pre-commit install`.
+
 On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Dependency groups in `pyproject.toml`:
 
 | Extra | For |
@@ -54,6 +56,7 @@ On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Dependency gr
 | `research` | notebooks and analysis |
 | `model` | `torch`, `transformers`, `peft`, `papermill` — training and inference |
 | `app` | `fastapi`, `uvicorn`, `httpx` — the prototype |
+| `tracking` | `mlflow` — experiment runs logged to `outputs/mlflow.db` via `finevidence.tracking.log_run` |
 
 Download the pinned FinQA train and dev splits and verify their SHA-256 checksums. Existing files are verified, never overwritten; the test split is fetched only with `--include-test`.
 
@@ -74,6 +77,8 @@ python -m finevidence.app                 # http://127.0.0.1:8000
 It needs the trained adapter and retriever in `models/` and downloads the base model from Hugging Face on first start. The app refuses to start the model unless the adapter's SHA-256 matches the evaluated one. Full instructions, answer states, failure handling and monitoring: [docs/m5-deployment.md](docs/m5-deployment.md).
 
 ## Checks
+
+CI (`.github/workflows/ci.yml`) runs these on every push, on Python 3.11 and 3.13, from `uv.lock`.
 
 ```bash
 ruff check .

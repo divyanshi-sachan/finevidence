@@ -36,7 +36,7 @@ The pipeline is the evaluated system, unchanged: number normalization → BERT c
 5. Optional checks (dev only, need `data/raw/dev.json`):
    - `python -m finevidence.app.evaluate parity` — replays saved Notebook 17 retrieval; expect 625/883 and the same top beams, up to device numerics.
    - `python -m finevidence.app.evaluate parity --retrieve` — the app's own retrieval, end-to-end latency.
-   
+
 ## Follow-up questions
 
 The page is a chat over one document. A short follow-up is rewritten into a full question from the previous answered one by deterministic rules in `finevidence.app.followup` (no extra model):
