@@ -468,3 +468,9 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Adapter:** one record per question. Paragraph evidence comes from `rel_paragraphs`; questions with no paragraph evidence go to answer_only. `derivation` and `scale` are new schema fields kept as given; derivations are not converted into FinQA programs. Licence recorded as CC-BY-4.0, with the non-commercial conflict noted in the attribution.
 - **Measured:** 14,883 train/dev questions, 14,880 kept; 3 exact duplicates removed; 0 dropped for FinQA overlap.
 - **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 8,542 / dev 938; answer_only train 9,785 / dev 1,252; leakage report all zero.
+
+### v2 Phase 1: DocFinQA links (2026-12-02)
+
+- **Output:** a link table `links/docfinqa.parquet` instead of QA records, because the filing `Context` is not redistributed and DocFinQA has no filing identifiers. Each row has the DocFinQA id, question, answer, program, context SHA-256, context word count and matching FinQA ids (same split, normalised question, narrowed by answer).
+- **Measured:** 6,515 train/dev links: 6,490 unique, 25 ambiguous (generic wordings), 0 unlinked. The build now takes about 72 s with the 3.6 GB train file.
+- **Release QA records unchanged;** leakage report all zero.

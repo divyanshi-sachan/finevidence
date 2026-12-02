@@ -24,6 +24,11 @@ from finevidence.datasets.dedup import deduplicate
 from finevidence.datasets.export import write_release
 from finevidence.datasets.schema import DatasetRecord, validate_record
 from finevidence.datasets.sources.convfinqa import finqa_index, load_convfinqa_records
+from finevidence.datasets.sources.docfinqa import (
+    DocFinqaLink,
+    finqa_candidates,
+    load_docfinqa_links,
+)
 from finevidence.datasets.sources.finqa import load_finqa_records
 from finevidence.datasets.sources.multihiertt import load_multihiertt_records
 from finevidence.datasets.sources.tatqa import load_tatqa_records
@@ -40,7 +45,24 @@ def _git_commit() -> str | None:
         return None
 
 
-def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecord], dict[str, Any]]:
+def build_docfinqa_links(
+    raw_dir: Path, records: list[DatasetRecord]
+) -> tuple[list[DocFinqaLink], dict[str, Any]]:
+    """Link DocFinQA train/dev to the released FinQA records; skipped if not downloaded."""
+    if not (raw_dir / "train.json").exists() or not (raw_dir / "dev.json").exists():
+        return [], {"included": False, "reason": f"{raw_dir}/train.json or dev.json missing"}
+    links = list(load_docfinqa_links(raw_dir, finqa_candidates(records)))
+    counts: Counter[str] = Counter()
+    for link in links:
+        size = len(link.finqa_ids)
+        status = "unlinked" if size == 0 else "unique" if size == 1 else "ambiguous"
+        counts[f"{link.split}/{status}"] += 1
+    return links, {"included": True, **dict(sorted(counts.items()))}
+
+
+def build_records(
+    raw_root: Path, include_test: bool
+) -> tuple[list[DatasetRecord], list[DocFinqaLink], dict[str, Any]]:
     splits = ("train", "dev", "test") if include_test else ("train", "dev")
     kept: list[DatasetRecord] = []
     dropped: Counter[str] = Counter()
@@ -72,7 +94,9 @@ def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecor
     leakage = leakage_report(kept)
     if any(leakage.values()):
         raise ValueError(f"leakage check failed: {leakage}")
+    links, link_report = build_docfinqa_links(raw_root / "docfinqa", kept)
     report = {
+        "docfinqa_links": link_report,
         "dropped_unverified": dict(sorted(dropped.items())),
         "verified_with_ungrounded_operands": grounding_notes,
         "cik_coverage": cik_coverage,
@@ -80,7 +104,7 @@ def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecor
         "leakage": leakage,
         "upstream_splits_included": list(splits),
     }
-    return kept, report
+    return kept, links, report
 
 
 def main() -> None:
@@ -89,7 +113,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("data/processed/finevidence_v1"))
     parser.add_argument("--include-test", action="store_true")
     arguments = parser.parse_args()
-    records, report = build_records(arguments.raw_root, arguments.include_test)
+    records, links, report = build_records(arguments.raw_root, arguments.include_test)
     command = "python -m finevidence.datasets.build" + (
         " --include-test" if arguments.include_test else ""
     )
@@ -97,9 +121,11 @@ def main() -> None:
         records,
         arguments.out,
         {"build_command": command, "git_commit": _git_commit(), **report},
+        links,
     )
     for name, count in manifest["files"].items():
         print(f"{name}: {count}")
+    print(f"docfinqa links: {report['docfinqa_links']}")
     print(f"dropped unverified: {sum(report['dropped_unverified'].values())}")
     print(f"cik: {report['cik_coverage']}; dedup: {report['dedup']}; leakage: {report['leakage']}")
 

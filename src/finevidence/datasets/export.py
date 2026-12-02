@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from finevidence.datasets.schema import DatasetRecord
+from finevidence.datasets.sources.docfinqa import DocFinqaLink
 
 # Explicit schema so an all-null column in a small split keeps its declared type.
 EVIDENCE_TYPE = pa.list_(pa.struct([("key", pa.string()), ("text", pa.string())]))
@@ -51,8 +53,25 @@ ARROW_SCHEMA = pa.schema(
 )
 
 
+LINK_SCHEMA = pa.schema(
+    [
+        ("docfinqa_id", pa.string()),
+        ("split", pa.string()),
+        ("question", pa.string()),
+        ("answer", pa.string()),
+        ("program", pa.string()),
+        ("context_sha256", pa.string()),
+        ("context_words", pa.int64()),
+        ("finqa_ids", pa.list_(pa.string())),
+    ]
+)
+
+
 def write_release(
-    records: Iterable[DatasetRecord], out_dir: Path, manifest_extra: Mapping[str, Any]
+    records: Iterable[DatasetRecord],
+    out_dir: Path,
+    manifest_extra: Mapping[str, Any],
+    links: Iterable[DocFinqaLink] = (),
 ) -> dict[str, Any]:
     """Write ``<out_dir>/<track>/<split>.parquet`` and ``manifest.json``; return the manifest."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -68,6 +87,12 @@ def write_release(
         path.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pylist(rows, schema=ARROW_SCHEMA), path)
         files[f"{track}/{split}.parquet"] = len(rows)
+    link_rows = [asdict(link) for link in links]
+    if link_rows:
+        path = out_dir / "links" / "docfinqa.parquet"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pq.write_table(pa.Table.from_pylist(link_rows, schema=LINK_SCHEMA), path)
+        files["links/docfinqa.parquet"] = len(link_rows)
     manifest = {
         **manifest_extra,
         "files": files,
