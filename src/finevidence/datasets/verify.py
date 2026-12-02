@@ -17,7 +17,8 @@ def verify_record(record: DatasetRecord) -> DatasetRecord:
 
     A program record is ``verified`` only when it parses, executes against its own table, and
     equals the reference ``answer_value`` under official rounding. Operand grounding is
-    reported in the detail but does not change the status of human-authored records.
+    reported in the detail but does not change the status of human-authored records;
+    synthetic records must be fully grounded.
     """
     if record.track != "program":
         record.verification_status = "not_applicable"
@@ -36,10 +37,14 @@ def verify_record(record: DatasetRecord) -> DatasetRecord:
         record.verification_status = "unverified"
         record.verification_detail = f"{comparison.status.value}: {comparison.reason}"
         return record
-    record.verification_status = "verified"
     grounding = operand_grounding(record.program, _fact_texts(record))
-    if grounding is not None and grounding.ungrounded:
-        record.verification_detail = f"ungrounded operands: {', '.join(grounding.ungrounded)}"
-    else:
-        record.verification_detail = None
+    ungrounded = list(grounding.ungrounded) if grounding is not None else []
+    if ungrounded and record.origin == "synthetic":
+        record.verification_status = "unverified"
+        record.verification_detail = f"synthetic with ungrounded operands: {', '.join(ungrounded)}"
+        return record
+    record.verification_status = "verified"
+    record.verification_detail = (
+        f"ungrounded operands: {', '.join(ungrounded)}" if ungrounded else None
+    )
     return record

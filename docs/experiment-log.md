@@ -480,3 +480,15 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Adapter:** SEC-NUM task only, as answer_only span records with the filing excerpt in `pre_text`. CodeFinQA, CodeTAT-QA and FinCode are not added (they restate existing items or are negligible). No company identity, so all records stay in train.
 - **Measured:** 6,846 records, 6,844 kept (2 dropped for containing a FinQA dev page); all kept answers appear verbatim in their excerpt.
 - **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 8,542 / dev 938; answer_only train 16,629 / dev 1,252; DocFinQA links 6,515; leakage report all zero.
+
+### v2 Phase 1: EDGAR client, synthetic generator and release files (2026-12-02)
+
+- **`edgar.py`:** cached fetches declaring `SEC_USER_AGENT`, spaced 0.15 s apart, with a retrieval log. Commands:
+  - `resolve-historical`: curated names → `cik-lookup-data.txt` → 10-K year check.
+  - `verify-ciks`: catches reassigned tickers.
+  - `companyfacts`: fetches XBRL Company Facts.
+  - Tests use a fake fetcher. **Not run against the SEC yet.**
+- **`configs/historical_tickers.toml`:** candidate names for the 17 unmapped tickers. These are curated input, used only once verified.
+- **`synthetic.py`:** `synthetic-xbrl-v1` change and percent-change templates over 9 us-gaap concepts. Synthetic records must be fully grounded to pass verification. No Company Facts fetched yet, so the release has 0 synthetic records.
+- **Release files:** dataset card, Croissant 1.0 (not validated with mlcroissant), `LICENSES/`, standalone loader; the manifest gains build time and per-file SHA-256.
+- **Release counts unchanged;** leakage report all zero.
