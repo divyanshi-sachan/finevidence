@@ -1,0 +1,82 @@
+"""Build the dataset v1 vertical slice: FinQA → verify → release splits → Parquet.
+
+Run ``python -m finevidence.datasets.build [--include-test]`` after
+``python -m finevidence.datasets.probe finqa``. Upstream test is added only with
+``--include-test`` and only ever lands in release test; it is never used to select or tune.
+Program records that fail verification are dropped and counted in the manifest.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from finevidence.datasets.export import write_release
+from finevidence.datasets.schema import DatasetRecord, validate_record
+from finevidence.datasets.sources.finqa import load_finqa_records
+from finevidence.datasets.splits import assign_release_splits, leakage_report
+from finevidence.datasets.verify import verify_record
+
+
+def _git_commit() -> str | None:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecord], dict[str, Any]]:
+    splits = ("train", "dev", "test") if include_test else ("train", "dev")
+    kept: list[DatasetRecord] = []
+    dropped: Counter[str] = Counter()
+    grounding_notes = 0
+    for record in load_finqa_records(raw_root / "finqa", splits):
+        verify_record(record)
+        if record.verification_status != "verified":
+            dropped[f"{record.source}/{record.upstream_split}: {record.verification_detail}"] += 1
+            continue
+        grounding_notes += record.verification_detail is not None
+        kept.append(record)
+    assign_release_splits(kept)
+    invalid = {r.id: problems for r in kept if (problems := validate_record(r))}
+    if invalid:
+        raise ValueError(f"{len(invalid)} invalid records, e.g. {next(iter(invalid.items()))}")
+    leakage = leakage_report(kept)
+    if any(leakage.values()):
+        raise ValueError(f"leakage check failed: {leakage}")
+    report = {
+        "dropped_unverified": dict(sorted(dropped.items())),
+        "verified_with_ungrounded_operands": grounding_notes,
+        "leakage": leakage,
+        "upstream_splits_included": list(splits),
+    }
+    return kept, report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--raw-root", type=Path, default=Path("data/raw"))
+    parser.add_argument("--out", type=Path, default=Path("data/processed/finevidence_v1"))
+    parser.add_argument("--include-test", action="store_true")
+    arguments = parser.parse_args()
+    records, report = build_records(arguments.raw_root, arguments.include_test)
+    command = "python -m finevidence.datasets.build" + (
+        " --include-test" if arguments.include_test else ""
+    )
+    manifest = write_release(
+        records,
+        arguments.out,
+        {"build_command": command, "git_commit": _git_commit(), **report},
+    )
+    for name, count in manifest["files"].items():
+        print(f"{name}: {count}")
+    print(f"dropped: {sum(report['dropped_unverified'].values())}; leakage: {report['leakage']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -430,3 +430,10 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Foundation:** `uv.lock` (224 packages), `pre-commit` (ruff check/format pinned to ruff 0.17.1, large-file and whitespace hooks), GitHub Actions CI on Python 3.11 and 3.13 from the lockfile (CPU only; reproduced locally in a clean environment: ruff, format and 114 tests pass), `scipy` declared in `research`, new `tracking` extra (MLflow, local SQLite store `outputs/mlflow.db`; the file store is deprecated in current MLflow).
 - **Provenance:** `finevidence.manifest` (versioned dataset manifest with per-file SHA-256 and tamper check) and `finevidence.tracking.log_run` (commit, dirty flag, config and manifest SHA-256, params, metrics; JSONL fallback without MLflow). Tested.
 - **APOLLO check:** Table 1 of arXiv 2212.07249 (identical in v1–v3) gives FinQA test 67.99 / 65.60 for the single model and 71.07 / 68.94 for the ensemble, as cited in our literature review and slides; no correction needed. The 72.47 / 68.01 stated in the paper's introduction does not appear in its results table, so we do not cite it. The LREC-COLING version was not read.
+
+### v2 Phase 1 vertical slice: FinQA → verified Parquet release (2026-12-02)
+
+- **Decisions:** vertical slice first; `pyarrow` in a new `dataset` extra; release splits are company-level, except that the FinQA family keeps FinQA's page-level splits. Measured reason: 99/100 FinQA test companies occur in train, and 0 train items share a test page. Strict isolation would move 5,619/6,251 train items into test. Details in [dataset-build.md](dataset-build.md).
+- **Inputs:** pinned FinQA train/dev/test (SHA-256 checked by the adapter). Test is read with `--include-test`, only to place it in release test.
+- **Result (`python -m finevidence.datasets.build --include-test`, CPU):** program track train 6,251 / dev 883 / test 1,147. 8,281/8,281 programs execute to `exe_ans`; 0 dropped; 27 verified with ungrounded literals. Leakage report all zero.
+- **Next:** dedup + ticker→CIK, then the source adapters one at a time.

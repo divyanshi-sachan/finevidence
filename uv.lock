@@ -881,6 +881,9 @@ app = [
     { name = "httpx" },
     { name = "uvicorn" },
 ]
+dataset = [
+    { name = "pyarrow" },
+]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
@@ -918,6 +921,7 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'research'", specifier = ">=2.2" },
     { name = "papermill", marker = "extra == 'model'", specifier = ">=2.5" },
     { name = "peft", marker = "extra == 'model'", specifier = ">=0.13" },
+    { name = "pyarrow", marker = "extra == 'dataset'", specifier = ">=15" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
     { name = "scikit-learn", marker = "extra == 'research'", specifier = ">=1.4" },
@@ -927,7 +931,7 @@ requires-dist = [
     { name = "transformers", marker = "extra == 'model'", specifier = ">=4.40" },
     { name = "uvicorn", marker = "extra == 'app'", specifier = ">=0.29" },
 ]
-provides-extras = ["dev", "app", "research", "tracking", "model"]
+provides-extras = ["dev", "dataset", "app", "research", "tracking", "model"]
 
 [[package]]
 name = "flask"

@@ -1,6 +1,6 @@
 # FinEvidence v2 Data Acquisition Registry (Milestone 1)
 
-Status: **draft for review** (audited 2026-12-01). This registry gates all Phase 1 dataset build work. Machine-readable twin: [configs/data_registry.toml](../configs/data_registry.toml). Probe: `python -m finevidence.datasets.probe <source> [--only FILE] [--include-test] [--allow-large]` ([probe.py](../src/finevidence/datasets/probe.py)) downloads pinned files to ignored `data/raw/<source>/`, verifies SHA-256 (refuses mismatches, never overwrites), refuses files over 1 GB (e.g. DocFinQA train, 3.6 GB) without `--allow-large` (checked from known sizes before any request and from `Content-Length`), uses a 60 s HTTP timeout, and prints counts, fields and field coverage.
+Status: **reviewed; Phase 1 approved** (audited 2026-12-01; build progress in [dataset-build.md](dataset-build.md)). This registry gates all Phase 1 dataset build work. Machine-readable twin: [configs/data_registry.toml](../configs/data_registry.toml). Probe: `python -m finevidence.datasets.probe <source> [--only FILE] [--include-test] [--allow-large]` ([probe.py](../src/finevidence/datasets/probe.py)) downloads pinned files to ignored `data/raw/<source>/`, verifies SHA-256 (refuses mismatches, never overwrites), refuses files over 1 GB (e.g. DocFinQA train, 3.6 GB) without `--allow-large` (checked from known sizes before any request and from `Content-Length`), uses a 60 s HTTP timeout, and prints counts, fields and field coverage.
 
 ## Policy
 
