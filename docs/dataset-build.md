@@ -1,6 +1,6 @@
 # FinEvidence v2 dataset build (Phase 1)
 
-Status: **FinQA + ConvFinQA + MultiHiertt, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
+Status: **FinQA + ConvFinQA + MultiHiertt + TAT-QA, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
 
 ## Decisions (user, 2026-12-01/02)
 
@@ -17,7 +17,7 @@ Measured on the pinned FinQA files (test used for counting only): FinQA's offici
 
 [`src/finevidence/datasets/schema.py`](../src/finevidence/datasets/schema.py). One `DatasetRecord` for all tracks (`program`, `evidence`, `answer_only`):
 
-`id, track, origin (human|synthetic), source, source_id, question, answer, answer_value, answer_type, program, evidence [{key, text}], pre_text, post_text, table, page_ref, ticker, cik, accession, period, fiscal_year, linked_ids, history [{question, answer}], verification_status, verification_detail, license, attribution, upstream_split, release_split`.
+`id, track, origin (human|synthetic), source, source_id, question, answer, answer_value, answer_type, program, derivation, scale, evidence [{key, text}], pre_text, post_text, table, page_ref, ticker, cik, accession, period, fiscal_year, linked_ids, history [{question, answer}], verification_status, verification_detail, license, attribution, upstream_split, release_split`.
 
 Fields a source does not provide stay empty. In Parquet, `table` and `answer_value` are JSON strings because they have mixed types. `validate_record` rejects unknown tracks or splits, program records without a program, evidence records without evidence, and upstream test items outside release test.
 
@@ -52,6 +52,18 @@ Measured (pinned files): 8,874 records over only **2,093 distinct documents**. A
 
 **Correction to the registry:** its overlap figures (9 train documents matching FinQA test) used the share of the *MultiHiertt* document's shingles. A multi-page document dilutes one copied page, so that measure undercounts. The build uses containment (see Deduplication).
 
+## TAT-QA adapter
+
+[`sources/tatqa.py`](../src/finevidence/datasets/sources/tatqa.py) reads the pinned train and dev files; the test file is not read. One record per question:
+
+- Paragraphs, sorted by `order`, go to `pre_text`; the table goes to `table`.
+- `rel_paragraphs` become `text_<order>` evidence. TAT-QA gives no table-cell evidence.
+- Track: `evidence` when the question has paragraph evidence, otherwise `answer_only` (mostly table-only answers).
+- TAT-QA's `derivation` is a free-form formula (for example `(16,284 - 6,509) / 6,509`), not the FinQA program language. It is kept as given in the new `derivation` field and **not** converted into a program, because the registry treats unverified conversion as invention. `scale` (thousand, million, percent…) is kept as given, and answers are not rescaled.
+- Licence is recorded as CC-BY-4.0, per the README, and the attribution notes the unresolved conflict with the paper's non-commercial wording.
+
+Measured (pinned files): 14,883 questions; 14,880 kept (train 13,213: evidence 7,323, answer-only 5,890; dev 1,667: evidence 901, answer-only 766). 3 exact duplicates were removed. No TAT-QA record matched a FinQA page from another split or from test under the containment rule, consistent with the registry's 3 train-to-train overlaps.
+
 ## Company identity (CIK)
 
 [`companies.py`](../src/finevidence/datasets/companies.py) maps tickers to 10-digit CIKs using the SEC `company_tickers.json` retrieval recorded in the registry. Its SHA-256 (`e7c4b10f…dae9b`) is pinned, and the build refuses any other copy. The file lists **current** tickers only, so:
@@ -82,6 +94,7 @@ FinQA measurements (test used for counting only):
 python -m finevidence.datasets.probe finqa --include-test
 python -m finevidence.datasets.probe convfinqa
 python -m finevidence.datasets.probe multihiertt
+python -m finevidence.datasets.probe tatqa
 SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.probe sec_edgar
 python -m finevidence.datasets.build --include-test
 ```
@@ -95,15 +108,15 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 | `program/train.parquet` | 18,254 (FinQA 6,203 + ConvFinQA 7,177 + MultiHiertt 4,874) |
 | `program/dev.parquet` | 2,082 (FinQA 876 + ConvFinQA 1,001 + MultiHiertt 205) |
 | `program/test.parquet` | 1,147 (FinQA only, unchanged) |
-| `evidence/train.parquet` | 1,219 (MultiHiertt) |
-| `evidence/dev.parquet` | 37 (MultiHiertt) |
-| `answer_only/train.parquet` | 3,895 (ConvFinQA lookups) |
-| `answer_only/dev.parquet` | 486 (ConvFinQA lookups) |
+| `evidence/train.parquet` | 8,542 (MultiHiertt 1,219 + TAT-QA 7,323) |
+| `evidence/dev.parquet` | 938 (MultiHiertt 37 + TAT-QA 901) |
+| `answer_only/train.parquet` | 9,785 (ConvFinQA 3,895 + TAT-QA 5,890) |
+| `answer_only/dev.parquet` | 1,252 (ConvFinQA 486 + TAT-QA 766) |
 
-- Exact duplicates removed: 90 (FinQA 55, ConvFinQA 35); 9 kept in test. Near-test flags (FinQA family, kept): 921. MultiHiertt removed: 963 near-test, 1,576 cross-split.
+- Exact duplicates removed: 93 (FinQA 55, ConvFinQA 35, TAT-QA 3); 9 kept in test. Near-test flags (FinQA family, kept): 921. MultiHiertt removed: 963 near-test, 1,576 cross-split.
 - No program record failed verification. 127 verified records have literals not found in their context (kept, noted in `verification_detail`).
 - Leakage report: 0 upstream test items outside release test, 0 train/dev records on test pages, 0 records without a split.
 
 ## Not yet built
 
-Adapters for TAT-QA, DocFinQA and BizBench SEC-NUM; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.
+Adapters for DocFinQA and BizBench SEC-NUM; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.

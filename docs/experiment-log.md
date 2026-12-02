@@ -462,3 +462,9 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
   - FinQA-family near-test flags rose from 757 to 921 under containment.
 - **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 1,219 / dev 37; answer_only train 3,895 / dev 486; leakage report all zero.
 - **Open:** MultiHiertt documents that contain only FinQA pages from the other split could be moved to that split instead of dropped. That would be a split change for a source without company identity, so it awaits a decision.
+
+### v2 Phase 1: TAT-QA adapter (2026-12-02)
+
+- **Adapter:** one record per question. Paragraph evidence comes from `rel_paragraphs`; questions with no paragraph evidence go to answer_only. `derivation` and `scale` are new schema fields kept as given; derivations are not converted into FinQA programs. Licence recorded as CC-BY-4.0, with the non-commercial conflict noted in the attribution.
+- **Measured:** 14,883 train/dev questions, 14,880 kept; 3 exact duplicates removed; 0 dropped for FinQA overlap.
+- **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 8,542 / dev 938; answer_only train 9,785 / dev 1,252; leakage report all zero.

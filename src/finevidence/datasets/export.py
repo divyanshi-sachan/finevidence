@@ -30,6 +30,8 @@ ARROW_SCHEMA = pa.schema(
         ("answer_value", pa.string()),
         ("answer_type", pa.string()),
         ("program", pa.string()),
+        ("derivation", pa.string()),
+        ("scale", pa.string()),
         ("evidence", EVIDENCE_TYPE),
         ("pre_text", pa.list_(pa.string())),
         ("post_text", pa.list_(pa.string())),

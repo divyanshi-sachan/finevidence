@@ -43,6 +43,8 @@ class DatasetRecord:
     answer_value: float | str | None = None  # executed reference (e.g. FinQA exe_ans)
     answer_type: str | None = None
     program: str | None = None
+    derivation: str | None = None  # source formula kept as given (TAT-QA), never executed
+    scale: str | None = None  # unit scale of the answer as given (e.g. "million", "percent")
     evidence: list[EvidenceItem] = field(default_factory=list)
     pre_text: list[str] = field(default_factory=list)
     post_text: list[str] = field(default_factory=list)
