@@ -1,10 +1,10 @@
 """Release documentation files written next to the Parquet data.
 
 * ``README.md``: the dataset card, filled with counts from the manifest;
-* ``croissant.json``: Croissant 1.0 metadata (JSON-LD). Written by hand to the
-  specification and **not** validated with ``mlcroissant``;
+* ``croissant.json``: Croissant 1.0 metadata (JSON-LD) with the official ``@context``;
+  validated with ``mlcroissant`` 1.1.1 (see ``docs/dataset-build.md``);
 * ``LICENSES/``: one file per source, with its licence, attribution and the copyright notice
-  read in the registry;
+  read in the registry, and the full MIT or Apache-2.0 text where it applies;
 * ``load_finevidence.py``: the standalone loader.
 """
 
@@ -36,6 +36,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
+
+# Official text from https://www.apache.org/licenses/LICENSE-2.0.txt (retrieved 2026-12-02,
+# SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30).
+APACHE_2_TEXT_PATH = Path(__file__).with_name("licenses") / "Apache-2.0.txt"
+APACHE_2_TEXT_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 # source -> (licence, URL, notice). Notices are those read in docs/data-registry.md.
 SOURCE_LICENSES: dict[str, tuple[str, str, str]] = {
@@ -81,6 +86,46 @@ SOURCE_LICENSES: dict[str, tuple[str, str, str]] = {
     ),
 }
 
+# Official Croissant 1.0 @context, as produced by mlcroissant 1.1.1 (make_context).
+CROISSANT_CONTEXT: dict[str, Any] = {
+    "@language": "en",
+    "@vocab": "https://schema.org/",
+    "citeAs": "cr:citeAs",
+    "column": "cr:column",
+    "conformsTo": "dct:conformsTo",
+    "cr": "http://mlcommons.org/croissant/",
+    "data": {"@id": "cr:data", "@type": "@json"},
+    "dataType": {"@id": "cr:dataType", "@type": "@vocab"},
+    "dct": "http://purl.org/dc/terms/",
+    "equivalentProperty": "cr:equivalentProperty",
+    "examples": {"@id": "cr:examples", "@type": "@json"},
+    "extract": "cr:extract",
+    "field": "cr:field",
+    "fileObject": "cr:fileObject",
+    "fileProperty": "cr:fileProperty",
+    "fileSet": "cr:fileSet",
+    "format": "cr:format",
+    "includes": "cr:includes",
+    "isLiveDataset": "cr:isLiveDataset",
+    "jsonPath": "cr:jsonPath",
+    "key": "cr:key",
+    "md5": "cr:md5",
+    "parentField": "cr:parentField",
+    "path": "cr:path",
+    "rai": "http://mlcommons.org/croissant/RAI/",
+    "recordSet": "cr:recordSet",
+    "references": "cr:references",
+    "regex": "cr:regex",
+    "repeated": "cr:repeated",
+    "replace": "cr:replace",
+    "samplingRate": "cr:samplingRate",
+    "sc": "https://schema.org/",
+    "separator": "cr:separator",
+    "source": "cr:source",
+    "subField": "cr:subField",
+    "transform": "cr:transform",
+}
+
 _ARROW_TO_CROISSANT = {
     pa.string(): "sc:Text",
     pa.int32(): "sc:Integer",
@@ -99,7 +144,7 @@ def write_licenses(out_dir: Path, sources: set[str]) -> None:
         if licence == "MIT":
             body += [MIT_TEXT]
         elif licence == "Apache-2.0":
-            body += ["Full licence text: https://www.apache.org/licenses/LICENSE-2.0", ""]
+            body += [APACHE_2_TEXT_PATH.read_text(encoding="utf-8")]
         (folder / f"{source}.md").write_text("\n".join(body), encoding="utf-8")
     index += [
         "",
@@ -121,7 +166,7 @@ def _fields(record_set: str, schema: pa.Schema) -> list[dict[str, Any]]:
             "@id": f"{record_set}/{arrow_field.name}",
             "name": arrow_field.name,
             "source": {
-                "fileSet": {"@id": record_set},
+                "fileSet": {"@id": f"{record_set}-files"},
                 "extract": {"column": arrow_field.name},
             },
         }
@@ -133,7 +178,7 @@ def _fields(record_set: str, schema: pa.Schema) -> list[dict[str, Any]]:
                     "name": child.name,
                     "dataType": _ARROW_TO_CROISSANT[child.type],
                     "source": {
-                        "fileSet": {"@id": record_set},
+                        "fileSet": {"@id": f"{record_set}-files"},
                         "extract": {"column": arrow_field.name},
                         "transform": {"jsonPath": child.name},
                     },
@@ -152,29 +197,7 @@ def croissant(
     manifest: Mapping[str, Any], schema: pa.Schema, tracks: list[str], sources: set[str]
 ) -> dict:
     return {
-        "@context": {
-            "@language": "en",
-            "@vocab": "https://schema.org/",
-            "sc": "https://schema.org/",
-            "cr": "http://mlcommons.org/croissant/",
-            "rai": "http://mlcommons.org/croissant/RAI/",
-            "dct": "http://purl.org/dc/terms/",
-            "column": "cr:column",
-            "conformsTo": "dct:conformsTo",
-            "data": {"@id": "cr:data", "@type": "@json"},
-            "dataType": {"@id": "cr:dataType", "@type": "@vocab"},
-            "extract": "cr:extract",
-            "field": "cr:field",
-            "fileObject": "cr:fileObject",
-            "fileSet": "cr:fileSet",
-            "includes": "cr:includes",
-            "jsonPath": "cr:jsonPath",
-            "recordSet": "cr:recordSet",
-            "repeated": "cr:repeated",
-            "source": "cr:source",
-            "subField": "cr:subField",
-            "transform": "cr:transform",
-        },
+        "@context": CROISSANT_CONTEXT,
         "@type": "sc:Dataset",
         "conformsTo": "http://mlcommons.org/croissant/1.0",
         "name": "finevidence_v1",
@@ -189,8 +212,8 @@ def croissant(
         "distribution": [
             {
                 "@type": "cr:FileSet",
-                "@id": track,
-                "name": track,
+                "@id": f"{track}-files",
+                "name": f"{track}-files",
                 "encodingFormat": "application/x-parquet",
                 "includes": f"{track}/*.parquet",
             }
@@ -206,6 +229,7 @@ def croissant(
             for track in tracks
         ],
         "isAccessibleForFree": True,
+        "datePublished": str(manifest.get("built_utc") or "")[:10] or None,
         "dateModified": manifest.get("built_utc"),
     }
 

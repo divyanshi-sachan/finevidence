@@ -187,11 +187,14 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 [`release.py`](../src/finevidence/datasets/release.py) writes the following next to the Parquet files:
 
 - **`README.md`:** a dataset card with counts, tracks, composition, splits, the leakage result, intended use and limits.
-- **`croissant.json`:** Croissant 1.0 JSON-LD with one FileSet and RecordSet per track, and fields from the Arrow schema. It was written by hand to the specification and **has not been validated with `mlcroissant`**.
-- **`LICENSES/`:** one file per included source with its licence, reference URL and the copyright notice read in the registry. MIT sources include the MIT text; Apache-2.0 links to the full text.
+- **`croissant.json`:** Croissant 1.0 JSON-LD using the official `@context` (taken from `mlcroissant` 1.1.1), with one FileSet (`<track>-files`) and one RecordSet (`<track>`) per track, and fields from the Arrow schema.
+  - **Validated 2026-12-02 with `mlcroissant` 1.1.1:** `mlcroissant validate` passes with no errors and no warnings.
+  - `mlcroissant load` reads records from all three record sets, including the nested `evidence` and `history` fields.
+  - The first draft crashed the validator because each FileSet and its RecordSet shared an `@id`. Ids are now distinct, and a test checks this.
+  - Reproduce from the release directory: `uvx --from 'mlcroissant[parquet]==1.1.1' mlcroissant validate --jsonld croissant.json`. `mlcroissant` is not a project dependency.
+- **`LICENSES/`:** one file per included source with its licence, reference URL and the copyright notice read in the registry. MIT sources include the MIT text. Apache-2.0 sources include the official licence text, retrieved from <https://www.apache.org/licenses/LICENSE-2.0.txt> on 2026-12-02 and kept in the package as `licenses/Apache-2.0.txt`. Its SHA-256 (`cfc7749b…3d30`) is pinned and checked by a test.
 - **`load_finevidence.py`:** a standalone loader that needs only `pyarrow` and decodes `table` and `answer_value`.
 
 ## Not yet built
 
-- Validating `croissant.json` with `mlcroissant`.
-- Adding the Apache-2.0 full text to `LICENSES/` before a public upload.
+Nothing planned for Phase 1 remains. Open items carried forward: confirm TAT-QA's licence with its authors (registry open item 1), and read the original FinTabNet licence before any Phase 3 use (open item 2).
