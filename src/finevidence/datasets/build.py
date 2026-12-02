@@ -3,7 +3,9 @@
 Run ``python -m finevidence.datasets.build [--include-test]`` after
 ``python -m finevidence.datasets.probe finqa``. Upstream test is added only with
 ``--include-test`` and only ever lands in release test; it is never used to select or tune.
-Program records that fail verification are dropped and counted in the manifest.
+Program records that fail verification are dropped and counted in the manifest. CIKs come
+from the pinned SEC ``company_tickers.json`` (``probe sec_edgar``); duplicates are handled by
+``dedup.py``.
 """
 
 from __future__ import annotations
@@ -14,6 +16,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from finevidence.datasets.companies import attach_ciks, load_ticker_ciks
+from finevidence.datasets.dedup import deduplicate
 from finevidence.datasets.export import write_release
 from finevidence.datasets.schema import DatasetRecord, validate_record
 from finevidence.datasets.sources.finqa import load_finqa_records
@@ -42,7 +46,14 @@ def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecor
             continue
         grounding_notes += record.verification_detail is not None
         kept.append(record)
+    tickers = raw_root / "sec_edgar" / "company_tickers.json"
+    if not tickers.exists():
+        raise FileNotFoundError(
+            f"{tickers} is missing; run the sec_edgar probe with SEC_USER_AGENT set"
+        )
+    cik_coverage = attach_ciks(kept, load_ticker_ciks(tickers))
     assign_release_splits(kept)
+    kept, dedup_report = deduplicate(kept)
     invalid = {r.id: problems for r in kept if (problems := validate_record(r))}
     if invalid:
         raise ValueError(f"{len(invalid)} invalid records, e.g. {next(iter(invalid.items()))}")
@@ -52,6 +63,8 @@ def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecor
     report = {
         "dropped_unverified": dict(sorted(dropped.items())),
         "verified_with_ungrounded_operands": grounding_notes,
+        "cik_coverage": cik_coverage,
+        "dedup": dedup_report,
         "leakage": leakage,
         "upstream_splits_included": list(splits),
     }
@@ -75,7 +88,8 @@ def main() -> None:
     )
     for name, count in manifest["files"].items():
         print(f"{name}: {count}")
-    print(f"dropped: {sum(report['dropped_unverified'].values())}; leakage: {report['leakage']}")
+    print(f"dropped unverified: {sum(report['dropped_unverified'].values())}")
+    print(f"cik: {report['cik_coverage']}; dedup: {report['dedup']}; leakage: {report['leakage']}")
 
 
 if __name__ == "__main__":

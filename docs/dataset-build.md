@@ -1,6 +1,6 @@
 # FinEvidence v2 dataset build (Phase 1)
 
-Status: **vertical slice, FinQA only** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
+Status: **vertical slice, FinQA only, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
 
 ## Decisions (user, 2026-12-01/02)
 
@@ -27,10 +27,34 @@ For FinQA, `ticker` and `fiscal_year` come from the filename (`ADI/2009/page_49.
 
 [`verify.py`](../src/finevidence/datasets/verify.py): a program record is `verified` only if `execute_program` runs it on its own table and `compare_execution` equals the reference (`exe_ans`) under official rounding. Unverified program records are dropped and counted in the manifest. Operand grounding (`operand_grounding`) is written to `verification_detail` but does not change the status of human-authored records. Synthetic records (later) will also require full grounding.
 
+## Company identity (CIK)
+
+[`companies.py`](../src/finevidence/datasets/companies.py) maps tickers to 10-digit CIKs using the SEC `company_tickers.json` retrieval recorded in the registry. Its SHA-256 (`e7c4b10f…dae9b`) is pinned, and the build refuses any other copy. The file lists **current** tickers only, so:
+
+- FinQA result: **120 of 137** tickers map. The 17 unmapped ones (for example ABC, ALXN, BLL, DISCA, ETFC, MRO, WRK) are delisted, acquired or renamed companies. They keep `cik=None` and group by ticker.
+- **Unverified:** a ticker since reassigned to another company would get the wrong CIK. Historical ticker→CIK resolution through EDGAR submissions is not built yet.
+
+## Deduplication
+
+[`dedup.py`](../src/finevidence/datasets/dedup.py) runs after split assignment:
+
+- **Exact duplicates:** same normalised question, page, program and answer value. Extra copies are removed from train/dev. Copies in release test are kept and counted, so test stays identical to the upstream benchmark. A record with the same question and page but a different program or answer is treated as a separate item and kept. FinQA has 9 such groups, which look like ambiguous question wordings.
+- **Near-duplicate context across splits:** a train/dev record whose context shares ≥50% of its 12-token shingles with one test page. FinQA-family records are **flagged only**, as part of the split exception. For any other source, the train/dev record is **dropped**.
+
+FinQA measurements (test used for counting only):
+
+| Check | Result |
+|---|---|
+| Exact-duplicate groups | 73 (train 57, dev 7, test 9); 64 have the same program and answer, 9 differ |
+| Removed from train/dev | 55 (48 train, 7 dev) |
+| Kept in test, counted | 9 |
+| Train/dev pages ≥50% shingle overlap with a test page | 89 pages (train 79, dev 10) → 265 records flagged; at ≥80%: 7 pages; at ≥95%: 0 |
+
 ## Build
 
 ```bash
 python -m finevidence.datasets.probe finqa --include-test
+SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.probe sec_edgar
 python -m finevidence.datasets.build --include-test
 ```
 
@@ -40,14 +64,14 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 
 | File | Records |
 |---|---|
-| `program/train.parquet` | 6,251 |
-| `program/dev.parquet` | 883 |
-| `program/test.parquet` | 1,147 |
+| `program/train.parquet` | 6,203 (6,251 − 48 duplicates) |
+| `program/dev.parquet` | 876 (883 − 7 duplicates) |
+| `program/test.parquet` | 1,147 (unchanged) |
 
-- 8,281 of 8,281 FinQA programs parse, execute and match `exe_ans`; 0 dropped.
+- 8,281 of 8,281 FinQA programs parse, execute and match `exe_ans`; none were dropped by verification.
 - 27 verified records have literals not found in the page text (kept, noted in `verification_detail`).
 - Leakage report: 0 upstream test items outside release test, 0 train/dev records on test pages, 0 records without a split.
 
 ## Not yet built
 
-Adapters for ConvFinQA, MultiHiertt, TAT-QA, DocFinQA and BizBench SEC-NUM; `dedup.py` (exact and near-duplicate questions, tables and reports, plus links to FinQA parents); ticker→CIK mapping from the SEC `company_tickers.json`; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.
+Adapters for ConvFinQA, MultiHiertt, TAT-QA, DocFinQA and BizBench SEC-NUM; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.

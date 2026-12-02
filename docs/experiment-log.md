@@ -437,3 +437,9 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Inputs:** pinned FinQA train/dev/test (SHA-256 checked by the adapter). Test is read with `--include-test`, only to place it in release test.
 - **Result (`python -m finevidence.datasets.build --include-test`, CPU):** program track train 6,251 / dev 883 / test 1,147. 8,281/8,281 programs execute to `exe_ans`; 0 dropped; 27 verified with ungrounded literals. Leakage report all zero.
 - **Next:** dedup + ticker→CIK, then the source adapters one at a time.
+
+### v2 Phase 1: CIK mapping and deduplication (2026-12-02)
+
+- **CIK:** pinned SEC `company_tickers.json` (SHA-256 `e7c4b10f…`). 120 of 137 FinQA tickers map; the 17 unmapped are delisted, acquired or renamed companies and group by ticker. Reassigned tickers are an unverified risk.
+- **Dedup:** exact duplicates (question, page, program, answer) are removed from train/dev and kept in test (counted). FinQA: 55 removed (48 train, 7 dev), 9 kept in test. 9 same-question/different-answer groups are kept as separate items. Near-duplicate context vs test (≥50% of 12-token shingles): 265 FinQA train/dev records on 89 pages are flagged only (split exception); other sources will be dropped.
+- **Release now:** program train 6,203 / dev 876 / test 1,147; leakage report all zero.
