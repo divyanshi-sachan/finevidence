@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from finevidence.datasets.release import write_release_docs
 from finevidence.datasets.schema import DatasetRecord
 from finevidence.datasets.sources.docfinqa import DocFinqaLink
 
@@ -95,8 +98,13 @@ def write_release(
         files["links/docfinqa.parquet"] = len(link_rows)
     manifest = {
         **manifest_extra,
+        "built_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "files": files,
+        "file_sha256": {
+            name: hashlib.sha256((out_dir / name).read_bytes()).hexdigest() for name in files
+        },
         "contribution": dict(sorted(contribution.items())),
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    write_release_docs(out_dir, manifest, ARROW_SCHEMA)
     return manifest

@@ -21,6 +21,7 @@ from typing import Any
 
 from finevidence.datasets.companies import attach_ciks, load_ticker_ciks
 from finevidence.datasets.dedup import deduplicate
+from finevidence.datasets.edgar import load_historical_ciks
 from finevidence.datasets.export import write_release
 from finevidence.datasets.schema import DatasetRecord, validate_record
 from finevidence.datasets.sources.bizbench import load_secnum_records
@@ -33,7 +34,12 @@ from finevidence.datasets.sources.docfinqa import (
 from finevidence.datasets.sources.finqa import load_finqa_records
 from finevidence.datasets.sources.multihiertt import load_multihiertt_records
 from finevidence.datasets.sources.tatqa import load_tatqa_records
-from finevidence.datasets.splits import assign_release_splits, leakage_report
+from finevidence.datasets.splits import (
+    assign_release_splits,
+    leakage_report,
+    synthetic_test_year_conflicts,
+)
+from finevidence.datasets.synthetic import load_synthetic_records
 from finevidence.datasets.verify import verify_record
 
 
@@ -73,7 +79,9 @@ def build_records(
     multihiertt = load_multihiertt_records(raw_root / "multihiertt")
     tatqa = load_tatqa_records(raw_root / "tatqa")
     secnum = load_secnum_records(raw_root / "bizbench")
-    for record in chain(finqa, convfinqa, multihiertt, tatqa, secnum):
+    companyfacts = raw_root / "sec_edgar" / "companyfacts"
+    synthetic = load_synthetic_records(companyfacts) if companyfacts.is_dir() else iter(())
+    for record in chain(finqa, convfinqa, multihiertt, tatqa, secnum, synthetic):
         verify_record(record)
         if record.verification_status == "unverified":
             dropped[f"{record.source}/{record.upstream_split}: {record.verification_detail}"] += 1
@@ -87,8 +95,17 @@ def build_records(
         raise FileNotFoundError(
             f"{tickers} is missing; run the sec_edgar probe with SEC_USER_AGENT set"
         )
-    cik_coverage = attach_ciks(kept, load_ticker_ciks(tickers))
+    historical = load_historical_ciks()
+    cik_coverage = attach_ciks(kept, {**load_ticker_ciks(tickers), **historical})
+    cik_coverage["historical_verified_entries"] = len(historical)
+    # Synthetic records only for companies the human-authored records name; a cached Company
+    # Facts file for any other CIK (e.g. a superseded ticker mapping) is ignored.
+    release_ciks = {r.cik for r in kept if r.origin != "synthetic" and r.cik}
+    outside = sum(r.origin == "synthetic" and r.cik not in release_ciks for r in kept)
+    kept = [r for r in kept if r.origin != "synthetic" or r.cik in release_ciks]
     assign_release_splits(kept)
+    conflicts = synthetic_test_year_conflicts(kept)
+    kept = [record for record in kept if record.id not in conflicts]
     kept, dedup_report = deduplicate(kept)
     invalid = {r.id: problems for r in kept if (problems := validate_record(r))}
     if invalid:
@@ -99,12 +116,17 @@ def build_records(
     links, link_report = build_docfinqa_links(raw_root / "docfinqa", kept)
     report = {
         "docfinqa_links": link_report,
+        "synthetic_dropped_test_year_conflict": len(conflicts),
+        "synthetic_dropped_company_not_in_release": outside,
         "dropped_unverified": dict(sorted(dropped.items())),
         "verified_with_ungrounded_operands": grounding_notes,
         "cik_coverage": cik_coverage,
         "dedup": dedup_report,
         "leakage": leakage,
         "upstream_splits_included": list(splits),
+        "synthetic_companyfacts_files": (
+            len(list(companyfacts.glob("CIK*.json"))) if companyfacts.is_dir() else 0
+        ),
     }
     return kept, links, report
 

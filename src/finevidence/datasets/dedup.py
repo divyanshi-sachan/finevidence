@@ -96,9 +96,14 @@ def best_page_overlap(
 
 
 def near_test_overlap(records: list[DatasetRecord]) -> dict[str, tuple[str, float]]:
-    """Train/dev records whose context near-duplicates a release-test context."""
-    test = [r for r in records if r.release_split == "test"]
-    return best_page_overlap([r for r in records if r.release_split != "test"], test)
+    """Train/dev records whose context near-duplicates a release-test context.
+
+    Synthetic records are excluded on both sides: their generated template text is alike
+    across companies, and their leakage is controlled by company split and test years.
+    """
+    human = [r for r in records if r.origin != "synthetic"]
+    test = [r for r in human if r.release_split == "test"]
+    return best_page_overlap([r for r in human if r.release_split != "test"], test)
 
 
 def cross_split_family_overlap(records: list[DatasetRecord]) -> dict[str, tuple[str, float]]:
@@ -107,7 +112,9 @@ def cross_split_family_overlap(records: list[DatasetRecord]) -> dict[str, tuple[
     found: dict[str, tuple[str, float]] = {}
     for split, other in (("train", "dev"), ("dev", "train")):
         candidates = [
-            r for r in records if r.source not in FINQA_FAMILY and r.release_split == split
+            r
+            for r in records
+            if r.source not in FINQA_FAMILY and r.origin != "synthetic" and r.release_split == split
         ]
         references = [r for r in records if r.source in FINQA_FAMILY and r.release_split == other]
         found.update(best_page_overlap(candidates, references))

@@ -7,6 +7,7 @@ Status: **FinQA + ConvFinQA + MultiHiertt + TAT-QA + BizBench SEC-NUM, DocFinQA 
 - **Scope:** build one source end to end first (schema → adapter → verify → splits → Parquet), then add sources one at a time. The slice stops for review.
 - **Sources for v1:** FinQA, ConvFinQA, MultiHiertt, TAT-QA, DocFinQA (identifiers/links only, no filing text) and BizBench SEC-NUM. FinanceBench stays evaluation-only.
 - **Dependency:** `pyarrow` in a new `dataset` extra (Parquet is needed for Kaggle column descriptions). The schema uses standard-library dataclasses, not pydantic.
+- **Synthetic split:** company hash, ignoring FinQA-test membership; synthetic records near a FinQA test page's years for the same company are dropped.
 - **Splits:** upstream test always goes to release test. Everything else is split by company, **except the FinQA family**, which keeps FinQA's page-level splits.
 
 ### Why the FinQA family is an exception
@@ -93,7 +94,40 @@ Measured: 6,846 SEC-NUM records over 2,975 distinct excerpts; 6,844 kept. 2 were
 [`companies.py`](../src/finevidence/datasets/companies.py) maps tickers to 10-digit CIKs using the SEC `company_tickers.json` retrieval recorded in the registry. Its SHA-256 (`e7c4b10f…dae9b`) is pinned, and the build refuses any other copy. The file lists **current** tickers only, so:
 
 - FinQA result: **120 of 137** tickers map. The 17 unmapped ones (for example ABC, ALXN, BLL, DISCA, ETFC, MRO, WRK) are delisted, acquired or renamed companies. They keep `cik=None` and group by ticker.
-- **Unverified:** a ticker since reassigned to another company would get the wrong CIK. Historical ticker→CIK resolution through EDGAR submissions is not built yet.
+- **Historical tickers:** [`edgar.py`](../src/finevidence/datasets/edgar.py) `resolve-historical` reads [`configs/historical_tickers.toml`](../configs/historical_tickers.toml). That file maps each unmapped ticker to candidate company names, which are **curated input written from general knowledge**. A name counts only if it matches exactly one CIK in the SEC `cik-lookup-data.txt` and that CIK's submissions show a 10-K for every FinQA year of the ticker. Verified entries are written to `configs/historical_ciks.toml`, which the build loads ahead of the current map. If several CIKs match a name, each is checked, and the ticker resolves only when exactly one of them covers all years.
+
+  First run (2026-12-02, user): 14 of 17 verified, for example ABC → 0001140859 and MRO → 0000101778. BLL, DISCA and WRK were unresolved because 2 CIKs matched each name; at that point the resolver did not yet check multiple matches. Second run (2026-12-02, user, with the multi-match check and BLK added): **18 of 18 verified**. BLK → 0001364742, BLL → 0000009389, DISCA → 0001437107 and WRK → 0001732845 were each the only one of 2 name matches whose 10-Ks cover the years. **All 137 FinQA tickers now map to a CIK.**
+- **Reassigned tickers:** `edgar.py verify-ciks` checks every FinQA ticker→CIK pair against that CIK's 10-K years and reports pairs with years that have no covering 10-K (`data/interim/cik_verification.json`).
+
+  First run (2026-12-02, user): 120 pairs checked; **1 flagged**. BLK maps to CIK 0002012383 (a newer BlackRock registrant) with no 10-K for any of its FinQA years 2008–2017. BLK is now in `historical_tickers.toml` and resolved to 0001364742.
+
+## EDGAR client
+
+[`edgar.py`](../src/finevidence/datasets/edgar.py) fetches SEC files with the `SEC_USER_AGENT` declared on every request. Requests are spaced at least 0.15 s apart, which is about 6.7 per second, under the SEC's limit of 10. Each file is cached under `data/raw/sec_edgar/` and never fetched twice. Every retrieval is logged to `retrievals.jsonl` with its URL, UTC time, size and SHA-256. Submissions include their older filing pages. Company Facts that return 404 (no XBRL) are skipped and reported.
+
+## Synthetic XBRL records
+
+[`synthetic.py`](../src/finevidence/datasets/synthetic.py) (generator `synthetic-xbrl-v1`) reads cached Company Facts.
+
+- **Concepts:** nine us-gaap concepts: revenues, net income, operating income, gross profit, R&D, interest expense, assets, liabilities, equity.
+- **Facts used:** the SEC's deduplicated annual USD facts, framed `CY<year>` for durations and `CY<year>Q4I` for instants.
+- **Templates:** for adjacent years, `change` and `percent_change`. Percent change is skipped when the base year is 0.
+- **Context:** a generated two-column table with only those two values, plus one sentence naming the entity, concept and unit. No filing text is copied.
+- **Provenance fields:** each record has `cik`, the later fact's `accession`, `period`, `fiscal_year` and `answer_type = synthetic-xbrl-v1:<template>`.
+- **Verification:** `verify.py` keeps a synthetic record only if its program executes to the answer **and** every operand appears in the context. This checks that question, program and answer agree with the facts as retrieved, not that the facts are correct; the SEC disclaims the accuracy of XBRL data.
+- **Rounding:** answers are rounded to 5 decimals, the FinQA convention that the executor also uses. The first run stored unrounded percent changes, and 12,184 of 12,303 failed verification for that reason alone.
+- **Split (user decision 2026-12-02):** company hash by CIK. The rule that forces FinQA-test companies into test is **not** applied, because 84 of the 119 synthetic companies are FinQA-test companies, which would have put nearly every synthetic record in test. Instead, a synthetic record is dropped when its years (`y-1`, `y`) fall within `Y-2 … Y` of a FinQA test page for report year `Y` of the same company (`synthetic_test_year_conflicts`). `upstream_split` is `train` as a placeholder, because there is no upstream split.
+- **Dedup:** synthetic records are exempt from the near-duplicate text rules. Their template sentence is alike across companies, which removed 4,223 records in the first run. Exact-duplicate removal still applies.
+- The build includes synthetic records only if `data/raw/sec_edgar/companyfacts/` exists. The manifest records the number of Company Facts files.
+
+Synthetic records are kept only for CIKs that human-authored records in the release name. A cached Company Facts file for any other CIK is ignored and counted in the manifest; for example, the superseded BLK mapping 0002012383 contributed 30 such records.
+
+Measured (Company Facts for the 136 release CIKs, fetched by the user 2026-12-02):
+
+- 7,047 records dropped for test-year conflicts.
+- 30 records dropped because their company is not in the release.
+- Kept: train 15,925, dev 2,130, test 2,779.
+- None failed verification.
 
 ## Deduplication
 
@@ -122,18 +156,21 @@ python -m finevidence.datasets.probe tatqa
 python -m finevidence.datasets.probe bizbench
 python -m finevidence.datasets.probe docfinqa --allow-large   # optional: links only
 SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.probe sec_edgar
+SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.edgar resolve-historical
+SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.edgar verify-ciks   # after one build
+SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.edgar companyfacts  # synthetic input
 python -m finevidence.datasets.build --include-test
 ```
 
-Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parquet`, together with `manifest.json`. The manifest records the build command, git commit, dropped counts, grounding notes, the leakage report and per-source/track/split counts. The build fails if any record is invalid or any leakage count is non-zero. Upstream test is read only with `--include-test`, only to place it in release test, and never to select or tune anything.
+Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parquet`, together with `manifest.json`, `README.md` (dataset card), `croissant.json`, `LICENSES/` and `load_finevidence.py`. The manifest records the build command, git commit, build time, per-file SHA-256, dropped counts, grounding notes, the leakage report and per-source/track/split counts. The build fails if any record is invalid or any leakage count is non-zero. Upstream test is read only with `--include-test`, only to place it in release test, and never to select or tune anything.
 
 ## Slice result (2026-12-02)
 
 | File | Records |
 |---|---|
-| `program/train.parquet` | 18,254 (FinQA 6,203 + ConvFinQA 7,177 + MultiHiertt 4,874) |
-| `program/dev.parquet` | 2,082 (FinQA 876 + ConvFinQA 1,001 + MultiHiertt 205) |
-| `program/test.parquet` | 1,147 (FinQA only, unchanged) |
+| `program/train.parquet` | 34,179 (FinQA 6,203 + ConvFinQA 7,177 + MultiHiertt 4,874 + synthetic 15,925) |
+| `program/dev.parquet` | 4,212 (FinQA 876 + ConvFinQA 1,001 + MultiHiertt 205 + synthetic 2,130) |
+| `program/test.parquet` | 3,926 (FinQA 1,147, unchanged + synthetic 2,779; report separately) |
 | `evidence/train.parquet` | 8,542 (MultiHiertt 1,219 + TAT-QA 7,323) |
 | `evidence/dev.parquet` | 938 (MultiHiertt 37 + TAT-QA 901) |
 | `answer_only/train.parquet` | 16,629 (ConvFinQA 3,895 + TAT-QA 5,890 + SEC-NUM 6,844) |
@@ -141,9 +178,20 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 | `links/docfinqa.parquet` | 6,515 DocFinQA → FinQA links (no filing text) |
 
 - Exact duplicates removed: 93 (FinQA 55, ConvFinQA 35, TAT-QA 3); 9 kept in test. Near-test flags (FinQA family, kept): 921. MultiHiertt removed: 963 near-test, 1,576 cross-split; SEC-NUM removed: 2 cross-split.
+- Synthetic: 7,047 dropped for test-year conflicts, 30 for a company outside the release. CIKs: 137 of 137 FinQA tickers map (18 through verified historical entries).
 - No program record failed verification. 127 verified records have literals not found in their context (kept, noted in `verification_detail`).
 - Leakage report: 0 upstream test items outside release test, 0 train/dev records on test pages, 0 records without a split.
 
+## Release files
+
+[`release.py`](../src/finevidence/datasets/release.py) writes the following next to the Parquet files:
+
+- **`README.md`:** a dataset card with counts, tracks, composition, splits, the leakage result, intended use and limits.
+- **`croissant.json`:** Croissant 1.0 JSON-LD with one FileSet and RecordSet per track, and fields from the Arrow schema. It was written by hand to the specification and **has not been validated with `mlcroissant`**.
+- **`LICENSES/`:** one file per included source with its licence, reference URL and the copyright notice read in the registry. MIT sources include the MIT text; Apache-2.0 links to the full text.
+- **`load_finevidence.py`:** a standalone loader that needs only `pyarrow` and decodes `table` and `answer_value`.
+
 ## Not yet built
 
-Historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.
+- Validating `croissant.json` with `mlcroissant`.
+- Adding the Apache-2.0 full text to `LICENSES/` before a public upload.
