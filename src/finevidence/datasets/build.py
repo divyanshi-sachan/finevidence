@@ -1,8 +1,9 @@
-"""Build the dataset v1 vertical slice: FinQA → verify → release splits → Parquet.
+"""Build dataset v1: FinQA + ConvFinQA → verify → CIK → splits → dedup → Parquet.
 
 Run ``python -m finevidence.datasets.build [--include-test]`` after
-``python -m finevidence.datasets.probe finqa``. Upstream test is added only with
-``--include-test`` and only ever lands in release test; it is never used to select or tune.
+``python -m finevidence.datasets.probe finqa`` and ``... probe convfinqa``. Upstream test
+is added only with ``--include-test`` and only ever lands in release test; it is never used
+to select or tune.
 Program records that fail verification are dropped and counted in the manifest. CIKs come
 from the pinned SEC ``company_tickers.json`` (``probe sec_edgar``); duplicates are handled by
 ``dedup.py``.
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 from collections import Counter
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ from finevidence.datasets.companies import attach_ciks, load_ticker_ciks
 from finevidence.datasets.dedup import deduplicate
 from finevidence.datasets.export import write_release
 from finevidence.datasets.schema import DatasetRecord, validate_record
+from finevidence.datasets.sources.convfinqa import finqa_index, load_convfinqa_records
 from finevidence.datasets.sources.finqa import load_finqa_records
 from finevidence.datasets.splits import assign_release_splits, leakage_report
 from finevidence.datasets.verify import verify_record
@@ -39,12 +42,16 @@ def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecor
     kept: list[DatasetRecord] = []
     dropped: Counter[str] = Counter()
     grounding_notes = 0
-    for record in load_finqa_records(raw_root / "finqa", splits):
+    finqa = list(load_finqa_records(raw_root / "finqa", splits))
+    convfinqa = load_convfinqa_records(raw_root / "convfinqa", finqa_index(finqa))
+    for record in chain(finqa, convfinqa):
         verify_record(record)
-        if record.verification_status != "verified":
+        if record.verification_status == "unverified":
             dropped[f"{record.source}/{record.upstream_split}: {record.verification_detail}"] += 1
             continue
-        grounding_notes += record.verification_detail is not None
+        grounding_notes += record.verification_status == "verified" and bool(
+            record.verification_detail
+        )
         kept.append(record)
     tickers = raw_root / "sec_edgar" / "company_tickers.json"
     if not tickers.exists():

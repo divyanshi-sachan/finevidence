@@ -23,6 +23,12 @@ class EvidenceItem:
 
 
 @dataclass
+class HistoryTurn:
+    question: str
+    answer: str  # executed answer of that earlier turn, as given by the source
+
+
+@dataclass
 class DatasetRecord:
     id: str
     track: str
@@ -48,6 +54,7 @@ class DatasetRecord:
     period: str | None = None
     fiscal_year: int | None = None
     linked_ids: list[str] = field(default_factory=list)  # e.g. FinQA parent of a derivative
+    history: list[HistoryTurn] = field(default_factory=list)  # earlier turns (conversational)
     verification_status: str = "unverified"
     verification_detail: str | None = None
     release_split: str | None = None

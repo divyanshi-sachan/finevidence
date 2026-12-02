@@ -1,6 +1,7 @@
 """Exact and near-duplicate handling across records and splits.
 
-* **Exact duplicate:** same normalised question, page/context, program and answer value.
+* **Exact duplicate:** same normalised question, dialogue history, page/context, program and
+  answer value.
   Extra copies are removed from train/dev. Copies in release test are kept, so the test
   split stays identical to the upstream benchmark; they are counted in the report.
   Same question and page with a *different* program or answer is a separate item and kept.
@@ -44,9 +45,11 @@ def context_key(record: DatasetRecord) -> str:
     return "ctx:" + hashlib.sha256(normalise(context_text(record)).encode()).hexdigest()
 
 
-def exact_key(record: DatasetRecord) -> tuple[str, str, str, str]:
+def exact_key(record: DatasetRecord) -> tuple[str, str, str, str, str]:
+    history = " | ".join(f"{normalise(t.question)} = {t.answer}" for t in record.history)
     return (
         normalise(record.question),
+        history,
         context_key(record),
         normalise(record.program or ""),
         repr(record.answer_value),
@@ -86,7 +89,7 @@ def near_test_overlap(records: list[DatasetRecord]) -> dict[str, tuple[str, floa
 def deduplicate(records: Iterable[DatasetRecord]) -> tuple[list[DatasetRecord], dict[str, int]]:
     """Return kept records (input order) and a report of what was removed or flagged."""
     records = list(records)
-    seen: set[tuple[str, str, str, str]] = set()
+    seen: set[tuple[str, str, str, str, str]] = set()
     kept: list[DatasetRecord] = []
     report: Counter[str] = Counter()
     # Test first, so a test copy always wins over a train/dev copy of the same item.

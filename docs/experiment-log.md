@@ -443,3 +443,9 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **CIK:** pinned SEC `company_tickers.json` (SHA-256 `e7c4b10f…`). 120 of 137 FinQA tickers map; the 17 unmapped are delisted, acquired or renamed companies and group by ticker. Reassigned tickers are an unverified risk.
 - **Dedup:** exact duplicates (question, page, program, answer) are removed from train/dev and kept in test (counted). FinQA: 55 removed (48 train, 7 dev), 9 kept in test. 9 same-question/different-answer groups are kept as separate items. Near-duplicate context vs test (≥50% of 12-token shingles): 265 FinQA train/dev records on 89 pages are flagged only (split exception); other sources will be dropped.
 - **Release now:** program train 6,203 / dev 876 / test 1,147; leakage report all zero.
+
+### v2 Phase 1: ConvFinQA adapter (2026-12-02)
+
+- **Adapter:** one record per turn. Turns whose program parses go to the program track; bare value lookups go to answer_only with no program. Earlier turns go into `history`, and FinQA parents into `linked_ids`. Dedup now includes the history in its exact-duplicate key.
+- **Measured:** all 8,196 train/dev program turns execute to `exe_ans_list`; all 4,507 parent questions link to FinQA; 35 repeated-conversation turns removed.
+- **Release now:** program train 13,380 / dev 1,877 / test 1,147; answer_only train 3,895 / dev 486; leakage report all zero.

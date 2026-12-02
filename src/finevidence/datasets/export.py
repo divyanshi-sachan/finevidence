@@ -41,6 +41,7 @@ ARROW_SCHEMA = pa.schema(
         ("period", pa.string()),
         ("fiscal_year", pa.int32()),
         ("linked_ids", pa.list_(pa.string())),
+        ("history", pa.list_(pa.struct([("question", pa.string()), ("answer", pa.string())]))),
         ("verification_status", pa.string()),
         ("verification_detail", pa.string()),
         ("release_split", pa.string()),

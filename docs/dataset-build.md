@@ -1,6 +1,6 @@
 # FinEvidence v2 dataset build (Phase 1)
 
-Status: **vertical slice, FinQA only, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
+Status: **FinQA + ConvFinQA, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
 
 ## Decisions (user, 2026-12-01/02)
 
@@ -17,7 +17,7 @@ Measured on the pinned FinQA files (test used for counting only): FinQA's offici
 
 [`src/finevidence/datasets/schema.py`](../src/finevidence/datasets/schema.py). One `DatasetRecord` for all tracks (`program`, `evidence`, `answer_only`):
 
-`id, track, origin (human|synthetic), source, source_id, question, answer, answer_value, answer_type, program, evidence [{key, text}], pre_text, post_text, table, page_ref, ticker, cik, accession, period, fiscal_year, linked_ids, verification_status, verification_detail, license, attribution, upstream_split, release_split`.
+`id, track, origin (human|synthetic), source, source_id, question, answer, answer_value, answer_type, program, evidence [{key, text}], pre_text, post_text, table, page_ref, ticker, cik, accession, period, fiscal_year, linked_ids, history [{question, answer}], verification_status, verification_detail, license, attribution, upstream_split, release_split`.
 
 Fields a source does not provide stay empty. In Parquet, `table` and `answer_value` are JSON strings because they have mixed types. `validate_record` rejects unknown tracks or splits, program records without a program, evidence records without evidence, and upstream test items outside release test.
 
@@ -26,6 +26,17 @@ For FinQA, `ticker` and `fiscal_year` come from the filename (`ADI/2009/page_49.
 ## Verification
 
 [`verify.py`](../src/finevidence/datasets/verify.py): a program record is `verified` only if `execute_program` runs it on its own table and `compare_execution` equals the reference (`exe_ans`) under official rounding. Unverified program records are dropped and counted in the manifest. Operand grounding (`operand_grounding`) is written to `verification_detail` but does not change the status of human-authored records. Synthetic records (later) will also require full grounding.
+
+## ConvFinQA adapter
+
+[`sources/convfinqa.py`](../src/finevidence/datasets/sources/convfinqa.py) reads the conversation-level `data/train.json` and `data/dev.json` from the pinned `data.zip`. The private test has no annotations and is not read. Each turn becomes one record:
+
+- **program track** when `turn_program` parses as a FinQA program; `verify.py` checks it against `exe_ans_list`.
+- **answer_only track** when the turn is a bare value lookup (`turn_program` is just a number). No program is invented for these.
+- `history` holds the earlier turns' questions and their given answers.
+- `linked_ids` holds the FinQA ids whose page and normalised question match the conversation's `qa`, `qa_0` or `qa_1`.
+
+Measured (pinned files): train has 7,193 program turns and 3,911 lookup turns; dev has 1,003 and 487. **All** program turns execute to their stated answer. **All** 4,507 parent questions (3,965 train, 542 dev) link to a FinQA record. ConvFinQA stays in FinQA's splits (registry: train files ⊂ FinQA train, dev ⊂ FinQA dev). Exact-duplicate matching includes the dialogue history, so the same turn text in different conversations is not a duplicate. 35 turns that repeat a whole conversation (same history, question and answer on the same page) were removed.
 
 ## Company identity (CIK)
 
@@ -54,6 +65,7 @@ FinQA measurements (test used for counting only):
 
 ```bash
 python -m finevidence.datasets.probe finqa --include-test
+python -m finevidence.datasets.probe convfinqa
 SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.probe sec_edgar
 python -m finevidence.datasets.build --include-test
 ```
@@ -64,14 +76,18 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 
 | File | Records |
 |---|---|
-| `program/train.parquet` | 6,203 (6,251 − 48 duplicates) |
-| `program/dev.parquet` | 876 (883 − 7 duplicates) |
-| `program/test.parquet` | 1,147 (unchanged) |
+| `program/train.parquet` | 13,380 (FinQA 6,203 + ConvFinQA 7,177) |
+| `program/dev.parquet` | 1,877 (FinQA 876 + ConvFinQA 1,001) |
+| `program/test.parquet` | 1,147 (FinQA only, unchanged) |
+| `answer_only/train.parquet` | 3,895 (ConvFinQA lookups) |
+| `answer_only/dev.parquet` | 486 (ConvFinQA lookups) |
 
-- 8,281 of 8,281 FinQA programs parse, execute and match `exe_ans`; none were dropped by verification.
-- 27 verified records have literals not found in the page text (kept, noted in `verification_detail`).
+Duplicates removed: FinQA 55 (48 train, 7 dev), ConvFinQA 35. Near-test-context flags (FinQA family, kept): 757.
+
+- 8,281 of 8,281 FinQA programs and 8,196 of 8,196 ConvFinQA program turns parse, execute and match their answers; none were dropped by verification.
+- 35 verified program records (27 FinQA) have literals not found in the page text (kept, noted in `verification_detail`).
 - Leakage report: 0 upstream test items outside release test, 0 train/dev records on test pages, 0 records without a split.
 
 ## Not yet built
 
-Adapters for ConvFinQA, MultiHiertt, TAT-QA, DocFinQA and BizBench SEC-NUM; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.
+Adapters for MultiHiertt, TAT-QA, DocFinQA and BizBench SEC-NUM; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.
