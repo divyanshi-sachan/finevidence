@@ -43,6 +43,9 @@ def _fetcher() -> FakeFetcher:
         {
             base + "CIK0000009389.json": SUBMISSIONS,
             base + "CIK0000009389-submissions-001.json": OLDER,
+            base + "CIK0000000007.json": {"name": "BALL CO", "filings": {"recent": {}}},
+            base + "CIK0000000001.json": {"name": "ACME", "filings": {"recent": {}}},
+            base + "CIK0000000002.json": {"name": "ACME", "filings": {"recent": {}}},
         }
     )
 
@@ -63,7 +66,9 @@ def test_cache_fetches_once_logs_retrieval_and_reads_older_pages(tmp_path: Path)
 
 
 def test_resolve_historical_keeps_only_unique_names_with_10k_coverage(tmp_path: Path) -> None:
-    lookup = parse_cik_lookup("BALL CORP:0000009389:\nACME INC:1:\nACME, INC.:2:\n")
+    lookup = parse_cik_lookup(
+        "BALL CORP:0000009389:\nBALL CORP:0000000007:\nACME INC:1:\nACME, INC.:2:\n"
+    )
     tickers = {
         "BLL": {"names": ["BALL CORP"], "years": [2006, 2011]},
         "ACM": {"names": ["ACME INC"], "years": [2010]},
@@ -71,7 +76,7 @@ def test_resolve_historical_keeps_only_unique_names_with_10k_coverage(tmp_path: 
     }
     results = resolve_historical(tickers, lookup, EdgarCache(tmp_path, _fetcher()))
     assert results["BLL"]["status"] == "verified" and results["BLL"]["cik"] == "0000009389"
-    assert results["ACM"]["status"] == "unresolved"  # two CIKs share the normalised name
+    assert results["ACM"]["status"] == "unresolved"  # neither name match has 10-Ks
     assert results["OLD"]["status"] == "unresolved"  # no 10-K covering 2001
     path = tmp_path / "historical_ciks.toml"
     write_historical_ciks(results, path)

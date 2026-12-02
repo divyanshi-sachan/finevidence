@@ -492,3 +492,16 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **`synthetic.py`:** `synthetic-xbrl-v1` change and percent-change templates over 9 us-gaap concepts. Synthetic records must be fully grounded to pass verification. No Company Facts fetched yet, so the release has 0 synthetic records.
 - **Release files:** dataset card, Croissant 1.0 (not validated with mlcroissant), `LICENSES/`, standalone loader; the manifest gains build time and per-file SHA-256.
 - **Release counts unchanged;** leakage report all zero.
+
+### v2 Phase 1: first EDGAR run and synthetic records (2026-12-02)
+
+- **User ran** `resolve-historical`, `verify-ciks`, `companyfacts` and the build, with their own `SEC_USER_AGENT` (value not recorded).
+- **Historical CIKs:** 14 of 17 verified. BLL, DISCA and WRK had 2 matching CIKs each. The resolver now checks every match and keeps the single one whose 10-Ks cover all years. Re-run pending.
+- **verify-ciks:** 1 of 120 pairs flagged. BLK → CIK 0002012383, a newer registrant with no 10-Ks for the FinQA years. Added to `historical_tickers.toml`.
+- **Synthetic, first build:**
+  - 12,184 of 12,303 percent-change records failed because the answers were not rounded to 5 decimals. Fixed.
+  - 84 of 119 companies are FinQA-test companies, so nearly all records were forced into test.
+  - Template text triggered 4,223 near-duplicate removals.
+- **Decision (user):** company-hash split for synthetic records, dropping those within 2 years of a FinQA test page of the same company. Synthetic records are exempt from the near-duplicate text rules.
+- **Result:** 24,621 synthetic records verify. After dropping 6,019 for test-year conflicts: train 13,977 / dev 2,130 / test 2,495.
+- **Release:** program train 32,231 / dev 4,212 / test 3,642; leakage report all zero.

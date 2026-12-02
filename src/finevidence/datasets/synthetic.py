@@ -114,7 +114,7 @@ def company_records(facts: Mapping[str, Any]) -> list[DatasetRecord]:
                         source_id=f"{cik}:{concept}:{year}:{template}",
                         question=question,
                         answer=_number(round(value, 5)),
-                        answer_value=value,
+                        answer_value=round(value, 5),  # FinQA convention: 5 decimals
                         answer_type=f"{GENERATOR}:{template}",
                         program=program,
                         pre_text=[sentence],

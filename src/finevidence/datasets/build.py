@@ -34,7 +34,11 @@ from finevidence.datasets.sources.docfinqa import (
 from finevidence.datasets.sources.finqa import load_finqa_records
 from finevidence.datasets.sources.multihiertt import load_multihiertt_records
 from finevidence.datasets.sources.tatqa import load_tatqa_records
-from finevidence.datasets.splits import assign_release_splits, leakage_report
+from finevidence.datasets.splits import (
+    assign_release_splits,
+    leakage_report,
+    synthetic_test_year_conflicts,
+)
 from finevidence.datasets.synthetic import load_synthetic_records
 from finevidence.datasets.verify import verify_record
 
@@ -95,6 +99,8 @@ def build_records(
     cik_coverage = attach_ciks(kept, {**load_ticker_ciks(tickers), **historical})
     cik_coverage["historical_verified_entries"] = len(historical)
     assign_release_splits(kept)
+    conflicts = synthetic_test_year_conflicts(kept)
+    kept = [record for record in kept if record.id not in conflicts]
     kept, dedup_report = deduplicate(kept)
     invalid = {r.id: problems for r in kept if (problems := validate_record(r))}
     if invalid:
@@ -105,6 +111,7 @@ def build_records(
     links, link_report = build_docfinqa_links(raw_root / "docfinqa", kept)
     report = {
         "docfinqa_links": link_report,
+        "synthetic_dropped_test_year_conflict": len(conflicts),
         "dropped_unverified": dict(sorted(dropped.items())),
         "verified_with_ungrounded_operands": grounding_notes,
         "cik_coverage": cik_coverage,

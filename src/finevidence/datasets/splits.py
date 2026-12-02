@@ -9,6 +9,9 @@ Policy (decided at the Milestone 1 gate, see ``docs/dataset-build.md``):
 * Other sources are split by company (CIK, else ticker) with a deterministic hash; companies
   that appear in FinQA test are forced to test so new sources add no test-company content
   to train/dev. Records with no company identity keep their upstream split.
+* Synthetic records are split by company hash only; records whose years overlap a FinQA
+  test page of the same company are dropped (``synthetic_test_year_conflicts``), mirroring
+  the FinQA family's page-level exception (user decision 2026-12-02).
 """
 
 from __future__ import annotations
@@ -50,6 +53,8 @@ def assign_release_split(record: DatasetRecord, test_companies: set[str]) -> str
     key = company_key(record)
     if key is None:
         return record.upstream_split
+    if record.origin == "synthetic":
+        return hashed_split(key)  # test-year conflicts are removed separately
     return "test" if key in test_companies else hashed_split(key)
 
 
@@ -65,6 +70,37 @@ def assign_release_splits(records: Iterable[DatasetRecord]) -> list[DatasetRecor
     for record in records:
         record.release_split = assign_release_split(record, test_companies)
     return records
+
+
+SYNTHETIC_TEST_YEAR_WINDOW = 2  # a FinQA page for report year Y usually shows Y-2 … Y
+
+
+def synthetic_test_year_conflicts(records: Iterable[DatasetRecord]) -> set[str]:
+    """Ids of synthetic records whose years overlap a FinQA-family test page of the same company.
+
+    A synthetic record for year ``y`` uses values for ``y-1`` and ``y``. It conflicts with a
+    test page for report year ``Y`` when those years fall within ``Y-2 … Y``.
+    """
+    records = list(records)
+    test_years: dict[str, set[int]] = {}
+    for record in records:
+        key = company_key(record)
+        if (
+            record.source in FINQA_FAMILY
+            and record.release_split == "test"
+            and key
+            and record.fiscal_year is not None
+        ):
+            test_years.setdefault(key, set()).add(record.fiscal_year)
+    conflicts = set()
+    for record in records:
+        key = company_key(record)
+        if record.origin != "synthetic" or key not in test_years or record.fiscal_year is None:
+            continue
+        span = {record.fiscal_year - 1, record.fiscal_year}
+        if any(span & set(range(y - SYNTHETIC_TEST_YEAR_WINDOW, y + 1)) for y in test_years[key]):
+            conflicts.add(record.id)
+    return conflicts
 
 
 def leakage_report(records: Iterable[DatasetRecord]) -> dict[str, int]:

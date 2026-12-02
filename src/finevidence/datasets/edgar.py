@@ -154,9 +154,9 @@ def resolve_historical(
 ) -> dict[str, dict[str, Any]]:
     """Resolve curated ``{ticker: {names, years}}`` to verified CIKs.
 
-    A ticker is resolved only when its curated names match exactly one CIK whose
-    submissions show a 10-K covering every FinQA year for that ticker. Otherwise it is
-    recorded as unresolved with the reason.
+    Every CIK whose name matches is checked. A ticker is resolved only when exactly one of
+    them has 10-Ks covering every FinQA year for that ticker; otherwise it is recorded as
+    unresolved with the reason.
     """
     results: dict[str, dict[str, Any]] = {}
     for ticker, entry in sorted(tickers.items()):
@@ -164,25 +164,35 @@ def resolve_historical(
         name = names[0]
         years = [int(y) for y in entry["years"]]
         candidates = sorted(set().union(*(lookup.get(normalise_name(n), set()) for n in names)))
-        if len(candidates) != 1:
+        if not candidates:
+            results[ticker] = {"name": name, "status": "unresolved", "reason": "no CIK matches"}
+            continue
+        checked = []
+        for cik in candidates:
+            tables = cache.submissions(cik)
+            filed = ten_k_years(tables[1:])
+            missing = [y for y in years if not covers(filed, y)]
+            checked.append((cik, tables[0]["name"], missing))
+        full = [(cik, edgar_name) for cik, edgar_name, missing in checked if not missing]
+        if len(full) == 1:
+            cik, edgar_name = full[0]
+            reason = "10-K covers all years"
+            if len(candidates) > 1:
+                reason += f"; only 1 of {len(candidates)} name matches does"
+            results[ticker] = {
+                "name": name,
+                "cik": cik,
+                "edgar_name": edgar_name,
+                "status": "verified",
+                "reason": reason,
+            }
+        else:
             results[ticker] = {
                 "name": name,
                 "status": "unresolved",
-                "reason": f"{len(candidates)} CIKs match the name",
-                "candidates": candidates,
+                "reason": f"{len(full)} of {len(candidates)} name matches have 10-Ks for all years",
+                "candidates": [cik for cik, _, _ in checked],
             }
-            continue
-        cik = candidates[0]
-        tables = cache.submissions(cik)
-        filed = ten_k_years(tables[1:])
-        missing = [y for y in years if not covers(filed, y)]
-        results[ticker] = {
-            "name": name,
-            "cik": cik,
-            "edgar_name": tables[0]["name"],
-            "status": "unresolved" if missing else "verified",
-            "reason": f"no 10-K covering {missing}" if missing else "10-K covers all years",
-        }
     return results
 
 

@@ -51,3 +51,23 @@ def test_ungrounded_synthetic_record_is_rejected_and_split_is_by_company() -> No
     assert verify_record(record).verification_status == "unverified"
     records = assign_release_splits(company_records(FACTS))
     assert len({r.release_split for r in records}) == 1  # one company → one split
+
+
+def test_synthetic_records_near_a_finqa_test_page_of_the_same_company_are_dropped() -> None:
+    from dataclasses import replace
+
+    from finevidence.datasets.splits import synthetic_test_year_conflicts
+
+    synthetic = assign_release_splits(company_records(FACTS))  # years 2012 (cik 9389)
+    page = replace(
+        synthetic[0],
+        id="finqa:BLL/2013/page_1.pdf-1",
+        source="finqa",
+        origin="human",
+        fiscal_year=2013,
+        upstream_split="test",
+        release_split="test",
+    )
+    far = replace(page, id="finqa:BLL/2020/page_1.pdf-1", fiscal_year=2020)
+    assert synthetic_test_year_conflicts([*synthetic, page]) == {r.id for r in synthetic}
+    assert synthetic_test_year_conflicts([*synthetic, far]) == set()

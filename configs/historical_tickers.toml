@@ -4,6 +4,8 @@
 # resolve-historical` keeps a ticker only if its names match exactly one CIK in the SEC's
 # cik-lookup-data.txt and that CIK's submissions show a 10-K for every FinQA year listed.
 # `years` are the FinQA report-folder years observed in the build.
+# BLK is here because `verify-ciks` showed the current BLK ticker maps to a CIK with no 10-Ks
+# in the FinQA years (a newer registrant); it is resolved the same way.
 
 [ABC]
 names = ["AMERISOURCEBERGEN CORP"]
@@ -20,6 +22,10 @@ years = [2007, 2015, 2016]
 [ANSS]
 names = ["ANSYS INC"]
 years = [2008, 2012, 2013, 2014, 2016]
+
+[BLK]
+names = ["BLACKROCK INC.", "BLACKROCK INC", "BLACKROCK, INC."]
+years = [2008, 2009, 2010, 2012, 2013, 2014, 2015, 2016, 2017]
 
 [BLL]
 names = ["BALL CORP"]
