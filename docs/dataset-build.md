@@ -96,10 +96,10 @@ Measured: 6,846 SEC-NUM records over 2,975 distinct excerpts; 6,844 kept. 2 were
 - FinQA result: **120 of 137** tickers map. The 17 unmapped ones (for example ABC, ALXN, BLL, DISCA, ETFC, MRO, WRK) are delisted, acquired or renamed companies. They keep `cik=None` and group by ticker.
 - **Historical tickers:** [`edgar.py`](../src/finevidence/datasets/edgar.py) `resolve-historical` reads [`configs/historical_tickers.toml`](../configs/historical_tickers.toml). That file maps each unmapped ticker to candidate company names, which are **curated input written from general knowledge**. A name counts only if it matches exactly one CIK in the SEC `cik-lookup-data.txt` and that CIK's submissions show a 10-K for every FinQA year of the ticker. Verified entries are written to `configs/historical_ciks.toml`, which the build loads ahead of the current map. If several CIKs match a name, each is checked, and the ticker resolves only when exactly one of them covers all years.
 
-  First run (2026-12-02, user): 14 of 17 verified, for example ABC → 0001140859 and MRO → 0000101778. BLL, DISCA and WRK were unresolved because 2 CIKs matched each name; at that point the resolver did not yet check multiple matches. **Re-run pending** with the multi-match check.
+  First run (2026-12-02, user): 14 of 17 verified, for example ABC → 0001140859 and MRO → 0000101778. BLL, DISCA and WRK were unresolved because 2 CIKs matched each name; at that point the resolver did not yet check multiple matches. Second run (2026-12-02, user, with the multi-match check and BLK added): **18 of 18 verified**. BLK → 0001364742, BLL → 0000009389, DISCA → 0001437107 and WRK → 0001732845 were each the only one of 2 name matches whose 10-Ks cover the years. **All 137 FinQA tickers now map to a CIK.**
 - **Reassigned tickers:** `edgar.py verify-ciks` checks every FinQA ticker→CIK pair against that CIK's 10-K years and reports pairs with years that have no covering 10-K (`data/interim/cik_verification.json`).
 
-  First run (2026-12-02, user): 120 pairs checked; **1 flagged**. BLK maps to CIK 0002012383 (a newer BlackRock registrant) with no 10-K for any of its FinQA years 2008–2017. BLK is now in `historical_tickers.toml` and resolves through the same check once `resolve-historical` is re-run.
+  First run (2026-12-02, user): 120 pairs checked; **1 flagged**. BLK maps to CIK 0002012383 (a newer BlackRock registrant) with no 10-K for any of its FinQA years 2008–2017. BLK is now in `historical_tickers.toml` and resolved to 0001364742.
 
 ## EDGAR client
 
@@ -120,13 +120,14 @@ Measured: 6,846 SEC-NUM records over 2,975 distinct excerpts; 6,844 kept. 2 were
 - **Dedup:** synthetic records are exempt from the near-duplicate text rules. Their template sentence is alike across companies, which removed 4,223 records in the first run. Exact-duplicate removal still applies.
 - The build includes synthetic records only if `data/raw/sec_edgar/companyfacts/` exists. The manifest records the number of Company Facts files.
 
-Measured (Company Facts for 119 CIKs, fetched by the user 2026-12-02):
+Synthetic records are kept only for CIKs that human-authored records in the release name. A cached Company Facts file for any other CIK is ignored and counted in the manifest; for example, the superseded BLK mapping 0002012383 contributed 30 such records.
 
-- 24,621 records verify, covering years 2007–2026.
-- 6,019 were dropped for test-year conflicts.
-- Kept: train 13,977, dev 2,130, test 2,495.
+Measured (Company Facts for the 136 release CIKs, fetched by the user 2026-12-02):
 
-CIKs resolved after that fetch (historical tickers) need another `companyfacts` run.
+- 7,047 records dropped for test-year conflicts.
+- 30 records dropped because their company is not in the release.
+- Kept: train 15,925, dev 2,130, test 2,779.
+- None failed verification.
 
 ## Deduplication
 
@@ -167,9 +168,9 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 
 | File | Records |
 |---|---|
-| `program/train.parquet` | 32,231 (FinQA 6,203 + ConvFinQA 7,177 + MultiHiertt 4,874 + synthetic 13,977) |
+| `program/train.parquet` | 34,179 (FinQA 6,203 + ConvFinQA 7,177 + MultiHiertt 4,874 + synthetic 15,925) |
 | `program/dev.parquet` | 4,212 (FinQA 876 + ConvFinQA 1,001 + MultiHiertt 205 + synthetic 2,130) |
-| `program/test.parquet` | 3,642 (FinQA 1,147, unchanged + synthetic 2,495; report separately) |
+| `program/test.parquet` | 3,926 (FinQA 1,147, unchanged + synthetic 2,779; report separately) |
 | `evidence/train.parquet` | 8,542 (MultiHiertt 1,219 + TAT-QA 7,323) |
 | `evidence/dev.parquet` | 938 (MultiHiertt 37 + TAT-QA 901) |
 | `answer_only/train.parquet` | 16,629 (ConvFinQA 3,895 + TAT-QA 5,890 + SEC-NUM 6,844) |
@@ -177,7 +178,7 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 | `links/docfinqa.parquet` | 6,515 DocFinQA → FinQA links (no filing text) |
 
 - Exact duplicates removed: 93 (FinQA 55, ConvFinQA 35, TAT-QA 3); 9 kept in test. Near-test flags (FinQA family, kept): 921. MultiHiertt removed: 963 near-test, 1,576 cross-split; SEC-NUM removed: 2 cross-split.
-- Synthetic: 6,019 dropped for test-year conflicts. CIKs: 134 of 137 FinQA tickers map (14 through verified historical entries).
+- Synthetic: 7,047 dropped for test-year conflicts, 30 for a company outside the release. CIKs: 137 of 137 FinQA tickers map (18 through verified historical entries).
 - No program record failed verification. 127 verified records have literals not found in their context (kept, noted in `verification_detail`).
 - Leakage report: 0 upstream test items outside release test, 0 train/dev records on test pages, 0 records without a split.
 
@@ -192,6 +193,5 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 
 ## Not yet built
 
-- Re-run `edgar resolve-historical` (multi-match check, BLK), then build, then `edgar companyfacts` for the newly resolved CIKs, then build again.
 - Validating `croissant.json` with `mlcroissant`.
 - Adding the Apache-2.0 full text to `LICENSES/` before a public upload.

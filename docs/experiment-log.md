@@ -505,3 +505,10 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Decision (user):** company-hash split for synthetic records, dropping those within 2 years of a FinQA test page of the same company. Synthetic records are exempt from the near-duplicate text rules.
 - **Result:** 24,621 synthetic records verify. After dropping 6,019 for test-year conflicts: train 13,977 / dev 2,130 / test 2,495.
 - **Release:** program train 32,231 / dev 4,212 / test 3,642; leakage report all zero.
+
+### v2 Phase 1: second EDGAR run (2026-12-02)
+
+- **resolve-historical (user):** 18 of 18 verified, including BLK, BLL, DISCA and WRK through the multi-match check. All 137 FinQA tickers map to a CIK.
+- **companyfacts (user):** 136 release CIKs fetched.
+- **Build fix:** the cached Company Facts for the superseded BLK CIK (0002012383) still produced 30 synthetic records. Synthetic records are now limited to CIKs that human-authored records name.
+- **Release:** program train 34,179 / dev 4,212 / test 3,926 (synthetic 15,925 / 2,130 / 2,779; 7,047 dropped for test-year conflicts). Leakage report all zero.

@@ -98,6 +98,11 @@ def build_records(
     historical = load_historical_ciks()
     cik_coverage = attach_ciks(kept, {**load_ticker_ciks(tickers), **historical})
     cik_coverage["historical_verified_entries"] = len(historical)
+    # Synthetic records only for companies the human-authored records name; a cached Company
+    # Facts file for any other CIK (e.g. a superseded ticker mapping) is ignored.
+    release_ciks = {r.cik for r in kept if r.origin != "synthetic" and r.cik}
+    outside = sum(r.origin == "synthetic" and r.cik not in release_ciks for r in kept)
+    kept = [r for r in kept if r.origin != "synthetic" or r.cik in release_ciks]
     assign_release_splits(kept)
     conflicts = synthetic_test_year_conflicts(kept)
     kept = [record for record in kept if record.id not in conflicts]
@@ -112,6 +117,7 @@ def build_records(
     report = {
         "docfinqa_links": link_report,
         "synthetic_dropped_test_year_conflict": len(conflicts),
+        "synthetic_dropped_company_not_in_release": outside,
         "dropped_unverified": dict(sorted(dropped.items())),
         "verified_with_ungrounded_operands": grounding_notes,
         "cik_coverage": cik_coverage,
