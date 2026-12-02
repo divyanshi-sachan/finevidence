@@ -1,6 +1,6 @@
 # FinEvidence v2 dataset build (Phase 1)
 
-Status: **FinQA + ConvFinQA, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
+Status: **FinQA + ConvFinQA + MultiHiertt, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
 
 ## Decisions (user, 2026-12-01/02)
 
@@ -38,6 +38,20 @@ For FinQA, `ticker` and `fiscal_year` come from the filename (`ADI/2009/page_49.
 
 Measured (pinned files): train has 7,193 program turns and 3,911 lookup turns; dev has 1,003 and 487. **All** program turns execute to their stated answer. **All** 4,507 parent questions (3,965 train, 542 dev) link to a FinQA record. ConvFinQA stays in FinQA's splits (registry: train files ⊂ FinQA train, dev ⊂ FinQA dev). Exact-duplicate matching includes the dialogue history, so the same turn text in different conversations is not a duplicate. 35 turns that repeat a whole conversation (same history, question and answer on the same page) were removed.
 
+## MultiHiertt adapter
+
+[`sources/multihiertt.py`](../src/finevidence/datasets/sources/multihiertt.py) reads the pinned `train.json` and `dev.json`. The public test has no answers and is not read.
+
+- `paragraphs` go to `pre_text` as given; they already contain `## Table i ##` markers.
+- The HTML tables are parsed into one `table`, and each table starts with a marker row `["## Table i ##"]`. Cell text is kept as given.
+- Evidence: `text_evidence` indices become `text_<i>` (paragraph text), and `table_evidence` keys become `table_<t-r-c>` with the source's own `table_description` sentence.
+- Track: `program` when the question is arithmetic and the program parses; otherwise `evidence`.
+- Records have only a hashed `uid`, with no company or report id, so they keep their upstream split and FinQA overlap is resolved by `dedup.py`.
+
+Measured (pinned files): 8,874 records over only **2,093 distinct documents**. All arithmetic programs execute to their stated answer, and none were dropped. About 1,900 of those documents contain at least half of some FinQA page, which matches the paper's statement that MultiHiertt was built from FinQA. Kept after dedup: train 6,093 (program 4,874, evidence 1,219) and dev 242 (program 205, evidence 37). Dropped: 963 records whose document contains a FinQA test page, and 1,576 whose document contains a FinQA page from the other of train/dev. **Most of MultiHiertt dev is dropped** (802 of 1,044), because its documents are built from FinQA train pages.
+
+**Correction to the registry:** its overlap figures (9 train documents matching FinQA test) used the share of the *MultiHiertt* document's shingles. A multi-page document dilutes one copied page, so that measure undercounts. The build uses containment (see Deduplication).
+
 ## Company identity (CIK)
 
 [`companies.py`](../src/finevidence/datasets/companies.py) maps tickers to 10-digit CIKs using the SEC `company_tickers.json` retrieval recorded in the registry. Its SHA-256 (`e7c4b10f…dae9b`) is pinned, and the build refuses any other copy. The file lists **current** tickers only, so:
@@ -49,8 +63,9 @@ Measured (pinned files): train has 7,193 program turns and 3,911 lookup turns; d
 
 [`dedup.py`](../src/finevidence/datasets/dedup.py) runs after split assignment:
 
-- **Exact duplicates:** same normalised question, page, program and answer value. Extra copies are removed from train/dev. Copies in release test are kept and counted, so test stays identical to the upstream benchmark. A record with the same question and page but a different program or answer is treated as a separate item and kept. FinQA has 9 such groups, which look like ambiguous question wordings.
-- **Near-duplicate context across splits:** a train/dev record whose context shares ≥50% of its 12-token shingles with one test page. FinQA-family records are **flagged only**, as part of the split exception. For any other source, the train/dev record is **dropped**.
+- **Exact duplicates:** same normalised question, dialogue history, page, program and answer value. Extra copies are removed from train/dev. Copies in release test are kept and counted, so test stays identical to the upstream benchmark. A record with the same question and page but a different program or answer is treated as a separate item and kept. FinQA has 9 such groups, which look like ambiguous question wordings.
+- **Near-duplicate context across splits:** a train/dev record and a test page share 12-token shingles amounting to ≥50% of the **smaller** of the two contexts (containment, so one page copied into a longer multi-page document is still caught). FinQA-family records are **flagged only**, as part of the split exception. For any other source, the train/dev record is **dropped**.
+- **Cross-split FinQA context:** a non-FinQA-family train/dev record that, by the same rule, contains a FinQA-family page from the *other* of train/dev is **dropped**.
 
 FinQA measurements (test used for counting only):
 
@@ -59,13 +74,14 @@ FinQA measurements (test used for counting only):
 | Exact-duplicate groups | 73 (train 57, dev 7, test 9); 64 have the same program and answer, 9 differ |
 | Removed from train/dev | 55 (48 train, 7 dev) |
 | Kept in test, counted | 9 |
-| Train/dev pages ≥50% shingle overlap with a test page | 89 pages (train 79, dev 10) → 265 records flagged; at ≥80%: 7 pages; at ≥95%: 0 |
+| Train/dev pages ≥50% shingle overlap with a test page | own-share measure (earlier slice): 89 pages (train 79, dev 10) → 265 records; containment measure (current): 921 FinQA-family records flagged |
 
 ## Build
 
 ```bash
 python -m finevidence.datasets.probe finqa --include-test
 python -m finevidence.datasets.probe convfinqa
+python -m finevidence.datasets.probe multihiertt
 SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.probe sec_edgar
 python -m finevidence.datasets.build --include-test
 ```
@@ -76,18 +92,18 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 
 | File | Records |
 |---|---|
-| `program/train.parquet` | 13,380 (FinQA 6,203 + ConvFinQA 7,177) |
-| `program/dev.parquet` | 1,877 (FinQA 876 + ConvFinQA 1,001) |
+| `program/train.parquet` | 18,254 (FinQA 6,203 + ConvFinQA 7,177 + MultiHiertt 4,874) |
+| `program/dev.parquet` | 2,082 (FinQA 876 + ConvFinQA 1,001 + MultiHiertt 205) |
 | `program/test.parquet` | 1,147 (FinQA only, unchanged) |
+| `evidence/train.parquet` | 1,219 (MultiHiertt) |
+| `evidence/dev.parquet` | 37 (MultiHiertt) |
 | `answer_only/train.parquet` | 3,895 (ConvFinQA lookups) |
 | `answer_only/dev.parquet` | 486 (ConvFinQA lookups) |
 
-Duplicates removed: FinQA 55 (48 train, 7 dev), ConvFinQA 35. Near-test-context flags (FinQA family, kept): 757.
-
-- 8,281 of 8,281 FinQA programs and 8,196 of 8,196 ConvFinQA program turns parse, execute and match their answers; none were dropped by verification.
-- 35 verified program records (27 FinQA) have literals not found in the page text (kept, noted in `verification_detail`).
+- Exact duplicates removed: 90 (FinQA 55, ConvFinQA 35); 9 kept in test. Near-test flags (FinQA family, kept): 921. MultiHiertt removed: 963 near-test, 1,576 cross-split.
+- No program record failed verification. 127 verified records have literals not found in their context (kept, noted in `verification_detail`).
 - Leakage report: 0 upstream test items outside release test, 0 train/dev records on test pages, 0 records without a split.
 
 ## Not yet built
 
-Adapters for MultiHiertt, TAT-QA, DocFinQA and BizBench SEC-NUM; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.
+Adapters for TAT-QA, DocFinQA and BizBench SEC-NUM; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.

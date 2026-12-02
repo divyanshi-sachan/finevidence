@@ -9,6 +9,9 @@
   ``NEAR_DUP_THRESHOLD`` of its 12-token shingles with one release-test page. For the FinQA
   family this is reported only (documented split exception); for other sources the
   train/dev record is dropped.
+* **Cross-split FinQA context:** a non-FinQA-family train/dev record whose context
+  near-duplicates a FinQA-family page in the *other* of train/dev is dropped, so that
+  derived sources cannot carry a FinQA dev page into train (or the reverse).
 
 See ``docs/dataset-build.md`` for the measured FinQA numbers.
 """
@@ -62,27 +65,52 @@ def shingles(text: str) -> set[int]:
     return {zlib.crc32(" ".join(tokens[i : i + n]).encode()) for i in range(len(tokens) - n + 1)}
 
 
-def near_test_overlap(records: list[DatasetRecord]) -> dict[str, tuple[str, float]]:
-    """Map each train/dev record id to (best test context, share) when share ≥ threshold."""
+def best_page_overlap(
+    candidates: list[DatasetRecord], references: list[DatasetRecord]
+) -> dict[str, tuple[str, float]]:
+    """Map candidate id to (best reference context, share) when share ≥ threshold.
+
+    Share is containment: shared shingles divided by the smaller of the two contexts, so a
+    single report page copied into a longer multi-page document is still caught.
+    """
     index: dict[int, set[str]] = defaultdict(set)
-    for record in records:
-        if record.release_split == "test":
-            for value in shingles(context_text(record)):
-                index[value].add(context_key(record))
+    sizes: dict[str, int] = {}
+    for record in references:
+        values = shingles(context_text(record))
+        sizes[context_key(record)] = len(values)
+        for value in values:
+            index[value].add(context_key(record))
     found: dict[str, tuple[str, float]] = {}
     cache: dict[str, tuple[str, float] | None] = {}
-    for record in records:
-        if record.release_split == "test":
-            continue
+    for record in candidates:
         key = context_key(record)
         if key not in cache:
             own = shingles(context_text(record))
             hits = Counter(page for value in own for page in index.get(value, ()))
-            best = hits.most_common(1)[0] if hits else None
-            share = best[1] / len(own) if best and own else 0.0
-            cache[key] = (best[0], share) if best and share >= NEAR_DUP_THRESHOLD else None
+            scored = [(page, count / min(len(own), sizes[page])) for page, count in hits.items()]
+            best = max(scored, key=lambda item: item[1], default=None)
+            cache[key] = best if best and best[1] >= NEAR_DUP_THRESHOLD else None
         if cache[key] is not None:
             found[record.id] = cache[key]
+    return found
+
+
+def near_test_overlap(records: list[DatasetRecord]) -> dict[str, tuple[str, float]]:
+    """Train/dev records whose context near-duplicates a release-test context."""
+    test = [r for r in records if r.release_split == "test"]
+    return best_page_overlap([r for r in records if r.release_split != "test"], test)
+
+
+def cross_split_family_overlap(records: list[DatasetRecord]) -> dict[str, tuple[str, float]]:
+    """Non-FinQA-family train/dev records that near-duplicate any FinQA-family page in the
+    *other* of train/dev (e.g. a MultiHiertt train document built from a FinQA dev page)."""
+    found: dict[str, tuple[str, float]] = {}
+    for split, other in (("train", "dev"), ("dev", "train")):
+        candidates = [
+            r for r in records if r.source not in FINQA_FAMILY and r.release_split == split
+        ]
+        references = [r for r in records if r.source in FINQA_FAMILY and r.release_split == other]
+        found.update(best_page_overlap(candidates, references))
     return found
 
 
@@ -113,6 +141,9 @@ def deduplicate(records: Iterable[DatasetRecord]) -> tuple[list[DatasetRecord], 
         else:
             report["near_test_context_removed"] += 1
             removed_near.add(record.id)
+    for record_id in cross_split_family_overlap([r for r in kept if r.id not in removed_near]):
+        report["cross_split_finqa_context_removed"] += 1
+        removed_near.add(record_id)
     order = {record.id: position for position, record in enumerate(records)}
     result = sorted((r for r in kept if r.id not in removed_near), key=lambda r: order[r.id])
     return result, dict(sorted(report.items()))

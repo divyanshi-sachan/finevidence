@@ -449,3 +449,16 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Adapter:** one record per turn. Turns whose program parses go to the program track; bare value lookups go to answer_only with no program. Earlier turns go into `history`, and FinQA parents into `linked_ids`. Dedup now includes the history in its exact-duplicate key.
 - **Measured:** all 8,196 train/dev program turns execute to `exe_ans_list`; all 4,507 parent questions link to FinQA; 35 repeated-conversation turns removed.
 - **Release now:** program train 13,380 / dev 1,877 / test 1,147; answer_only train 3,895 / dev 486; leakage report all zero.
+
+### v2 Phase 1: MultiHiertt adapter (2026-12-02)
+
+- **Adapter:** one record per question. Paragraphs go to `pre_text`, HTML tables are parsed into marker-separated rows, and text/table evidence keys keep the source's own sentences. Arithmetic questions with a parseable program go to the program track; span questions go to the evidence track.
+- **Dedup change:** near-duplicate overlap is now containment, meaning shared shingles divided by the smaller context. A new rule drops a non-FinQA-family train/dev record that contains a FinQA page from the other of train/dev.
+  - **Why:** MultiHiertt documents combine several FinQA pages, so the old own-share measure (also used in the registry) undercounted overlap.
+- **Measured:**
+  - The 8,874 records cover 2,093 distinct documents, and about 1,900 of those contain ≥50% of some FinQA page.
+  - All programs execute.
+  - 963 records were dropped for containing a FinQA test page and 1,576 for cross-split overlap. 802 of 1,044 dev records were dropped.
+  - FinQA-family near-test flags rose from 757 to 921 under containment.
+- **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 1,219 / dev 37; answer_only train 3,895 / dev 486; leakage report all zero.
+- **Open:** MultiHiertt documents that contain only FinQA pages from the other split could be moved to that split instead of dropped. That would be a split change for a source without company identity, so it awaits a decision.

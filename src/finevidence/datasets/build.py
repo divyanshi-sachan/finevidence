@@ -1,7 +1,8 @@
-"""Build dataset v1: FinQA + ConvFinQA → verify → CIK → splits → dedup → Parquet.
+"""Build dataset v1: FinQA + ConvFinQA + MultiHiertt → verify → CIK → splits → dedup → Parquet.
 
 Run ``python -m finevidence.datasets.build [--include-test]`` after
-``python -m finevidence.datasets.probe finqa`` and ``... probe convfinqa``. Upstream test
+``python -m finevidence.datasets.probe finqa``, ``... probe convfinqa`` and
+``... probe multihiertt``. Upstream test
 is added only with ``--include-test`` and only ever lands in release test; it is never used
 to select or tune.
 Program records that fail verification are dropped and counted in the manifest. CIKs come
@@ -24,6 +25,7 @@ from finevidence.datasets.export import write_release
 from finevidence.datasets.schema import DatasetRecord, validate_record
 from finevidence.datasets.sources.convfinqa import finqa_index, load_convfinqa_records
 from finevidence.datasets.sources.finqa import load_finqa_records
+from finevidence.datasets.sources.multihiertt import load_multihiertt_records
 from finevidence.datasets.splits import assign_release_splits, leakage_report
 from finevidence.datasets.verify import verify_record
 
@@ -44,7 +46,8 @@ def build_records(raw_root: Path, include_test: bool) -> tuple[list[DatasetRecor
     grounding_notes = 0
     finqa = list(load_finqa_records(raw_root / "finqa", splits))
     convfinqa = load_convfinqa_records(raw_root / "convfinqa", finqa_index(finqa))
-    for record in chain(finqa, convfinqa):
+    multihiertt = load_multihiertt_records(raw_root / "multihiertt")
+    for record in chain(finqa, convfinqa, multihiertt):
         verify_record(record)
         if record.verification_status == "unverified":
             dropped[f"{record.source}/{record.upstream_split}: {record.verification_detail}"] += 1
