@@ -1,6 +1,6 @@
 # FinEvidence v2 dataset build (Phase 1)
 
-Status: **FinQA + ConvFinQA + MultiHiertt + TAT-QA, DocFinQA links, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
+Status: **FinQA + ConvFinQA + MultiHiertt + TAT-QA + BizBench SEC-NUM, DocFinQA links, with CIK mapping and deduplication** (2026-12-02). The registry and the decisions behind it are in [data-registry.md](data-registry.md).
 
 ## Decisions (user, 2026-12-01/02)
 
@@ -77,6 +77,17 @@ Measured (pinned files): 14,883 questions; 14,880 kept (train 13,213: evidence 7
 
 Measured: train 5,735 → 5,712 unique links, 23 ambiguous; dev 780 → 778 unique, 2 ambiguous; 0 unlinked. The full build, including the 3.6 GB train file, took about 72 s.
 
+## BizBench SEC-NUM adapter
+
+[`sources/bizbench.py`](../src/finevidence/datasets/sources/bizbench.py) reads the pinned BizBench `train.parquet`, **SEC-NUM task only**. CodeFinQA and CodeTAT-QA restate FinQA and TAT-QA items already in the release, and FinCode has 7 items, so none of them is added. The upstream test file is not read.
+
+- Each record becomes an `answer_only` record (`answer_type="span"`). The filing excerpt (markdown as given) goes to `pre_text` as one string, and the question is the source's label for the value.
+- Ids are `bizbench_secnum:train:<row index in the pinned file>`.
+- There is no company, CIK or filing id, so records keep the upstream split. All are **train**, and SEC-NUM adds nothing to dev or test.
+- Excerpts are short filing pages (median 781 words, maximum 7,547), not complete filings. The SEC policy recorded in the registry allows copying. Licence: Apache-2.0 (card tag); the attribution states the change made, as Apache-2.0 requires.
+
+Measured: 6,846 SEC-NUM records over 2,975 distinct excerpts; 6,844 kept. 2 were dropped because their excerpt contains a FinQA dev page (cross-split rule). All 6,844 kept answers appear verbatim in their excerpt.
+
 ## Company identity (CIK)
 
 [`companies.py`](../src/finevidence/datasets/companies.py) maps tickers to 10-digit CIKs using the SEC `company_tickers.json` retrieval recorded in the registry. Its SHA-256 (`e7c4b10f…dae9b`) is pinned, and the build refuses any other copy. The file lists **current** tickers only, so:
@@ -108,6 +119,7 @@ python -m finevidence.datasets.probe finqa --include-test
 python -m finevidence.datasets.probe convfinqa
 python -m finevidence.datasets.probe multihiertt
 python -m finevidence.datasets.probe tatqa
+python -m finevidence.datasets.probe bizbench
 python -m finevidence.datasets.probe docfinqa --allow-large   # optional: links only
 SEC_USER_AGENT="<org> <contact>" python -m finevidence.datasets.probe sec_edgar
 python -m finevidence.datasets.build --include-test
@@ -124,14 +136,14 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 | `program/test.parquet` | 1,147 (FinQA only, unchanged) |
 | `evidence/train.parquet` | 8,542 (MultiHiertt 1,219 + TAT-QA 7,323) |
 | `evidence/dev.parquet` | 938 (MultiHiertt 37 + TAT-QA 901) |
-| `answer_only/train.parquet` | 9,785 (ConvFinQA 3,895 + TAT-QA 5,890) |
+| `answer_only/train.parquet` | 16,629 (ConvFinQA 3,895 + TAT-QA 5,890 + SEC-NUM 6,844) |
 | `answer_only/dev.parquet` | 1,252 (ConvFinQA 486 + TAT-QA 766) |
 | `links/docfinqa.parquet` | 6,515 DocFinQA → FinQA links (no filing text) |
 
-- Exact duplicates removed: 93 (FinQA 55, ConvFinQA 35, TAT-QA 3); 9 kept in test. Near-test flags (FinQA family, kept): 921. MultiHiertt removed: 963 near-test, 1,576 cross-split.
+- Exact duplicates removed: 93 (FinQA 55, ConvFinQA 35, TAT-QA 3); 9 kept in test. Near-test flags (FinQA family, kept): 921. MultiHiertt removed: 963 near-test, 1,576 cross-split; SEC-NUM removed: 2 cross-split.
 - No program record failed verification. 127 verified records have literals not found in their context (kept, noted in `verification_detail`).
 - Leakage report: 0 upstream test items outside release test, 0 train/dev records on test pages, 0 records without a split.
 
 ## Not yet built
 
-The BizBench SEC-NUM adapter; links from derived records to their FinQA parents (`linked_ids`), added with each derivative adapter; historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.
+Historical ticker→CIK resolution; `edgar.py`; `synthetic.py`; and the dataset card, Croissant metadata, `LICENSES/` and loader script.

@@ -1,8 +1,8 @@
-"""Build dataset v1 (FinQA, ConvFinQA, MultiHiertt, TAT-QA) → verify → splits → dedup → Parquet.
+"""Build dataset v1 (FinQA family, MultiHiertt, TAT-QA, SEC-NUM): verify, split, dedup, export.
 
 Run ``python -m finevidence.datasets.build [--include-test]`` after
 ``python -m finevidence.datasets.probe finqa``, ``... probe convfinqa``,
-``... probe multihiertt`` and ``... probe tatqa``. Upstream test
+``... probe multihiertt``, ``... probe tatqa`` and ``... probe bizbench``. Upstream test
 is added only with ``--include-test`` and only ever lands in release test; it is never used
 to select or tune.
 Program records that fail verification are dropped and counted in the manifest. CIKs come
@@ -23,6 +23,7 @@ from finevidence.datasets.companies import attach_ciks, load_ticker_ciks
 from finevidence.datasets.dedup import deduplicate
 from finevidence.datasets.export import write_release
 from finevidence.datasets.schema import DatasetRecord, validate_record
+from finevidence.datasets.sources.bizbench import load_secnum_records
 from finevidence.datasets.sources.convfinqa import finqa_index, load_convfinqa_records
 from finevidence.datasets.sources.docfinqa import (
     DocFinqaLink,
@@ -71,7 +72,8 @@ def build_records(
     convfinqa = load_convfinqa_records(raw_root / "convfinqa", finqa_index(finqa))
     multihiertt = load_multihiertt_records(raw_root / "multihiertt")
     tatqa = load_tatqa_records(raw_root / "tatqa")
-    for record in chain(finqa, convfinqa, multihiertt, tatqa):
+    secnum = load_secnum_records(raw_root / "bizbench")
+    for record in chain(finqa, convfinqa, multihiertt, tatqa, secnum):
         verify_record(record)
         if record.verification_status == "unverified":
             dropped[f"{record.source}/{record.upstream_split}: {record.verification_detail}"] += 1

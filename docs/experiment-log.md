@@ -474,3 +474,9 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Output:** a link table `links/docfinqa.parquet` instead of QA records, because the filing `Context` is not redistributed and DocFinQA has no filing identifiers. Each row has the DocFinQA id, question, answer, program, context SHA-256, context word count and matching FinQA ids (same split, normalised question, narrowed by answer).
 - **Measured:** 6,515 train/dev links: 6,490 unique, 25 ambiguous (generic wordings), 0 unlinked. The build now takes about 72 s with the 3.6 GB train file.
 - **Release QA records unchanged;** leakage report all zero.
+
+### v2 Phase 1: BizBench SEC-NUM adapter (2026-12-02)
+
+- **Adapter:** SEC-NUM task only, as answer_only span records with the filing excerpt in `pre_text`. CodeFinQA, CodeTAT-QA and FinCode are not added (they restate existing items or are negligible). No company identity, so all records stay in train.
+- **Measured:** 6,846 records, 6,844 kept (2 dropped for containing a FinQA dev page); all kept answers appear verbatim in their excerpt.
+- **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 8,542 / dev 938; answer_only train 16,629 / dev 1,252; DocFinQA links 6,515; leakage report all zero.
