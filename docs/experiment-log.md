@@ -430,3 +430,53 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Foundation:** `uv.lock` (224 packages), `pre-commit` (ruff check/format pinned to ruff 0.17.1, large-file and whitespace hooks), GitHub Actions CI on Python 3.11 and 3.13 from the lockfile (CPU only; reproduced locally in a clean environment: ruff, format and 114 tests pass), `scipy` declared in `research`, new `tracking` extra (MLflow, local SQLite store `outputs/mlflow.db`; the file store is deprecated in current MLflow).
 - **Provenance:** `finevidence.manifest` (versioned dataset manifest with per-file SHA-256 and tamper check) and `finevidence.tracking.log_run` (commit, dirty flag, config and manifest SHA-256, params, metrics; JSONL fallback without MLflow). Tested.
 - **APOLLO check:** Table 1 of arXiv 2212.07249 (identical in v1–v3) gives FinQA test 67.99 / 65.60 for the single model and 71.07 / 68.94 for the ensemble, as cited in our literature review and slides; no correction needed. The 72.47 / 68.01 stated in the paper's introduction does not appear in its results table, so we do not cite it. The LREC-COLING version was not read.
+
+### v2 Phase 1 vertical slice: FinQA → verified Parquet release (2026-12-02)
+
+- **Decisions:** vertical slice first; `pyarrow` in a new `dataset` extra; release splits are company-level, except that the FinQA family keeps FinQA's page-level splits. Measured reason: 99/100 FinQA test companies occur in train, and 0 train items share a test page. Strict isolation would move 5,619/6,251 train items into test. Details in [dataset-build.md](dataset-build.md).
+- **Inputs:** pinned FinQA train/dev/test (SHA-256 checked by the adapter). Test is read with `--include-test`, only to place it in release test.
+- **Result (`python -m finevidence.datasets.build --include-test`, CPU):** program track train 6,251 / dev 883 / test 1,147. 8,281/8,281 programs execute to `exe_ans`; 0 dropped; 27 verified with ungrounded literals. Leakage report all zero.
+- **Next:** dedup + ticker→CIK, then the source adapters one at a time.
+
+### v2 Phase 1: CIK mapping and deduplication (2026-12-02)
+
+- **CIK:** pinned SEC `company_tickers.json` (SHA-256 `e7c4b10f…`). 120 of 137 FinQA tickers map; the 17 unmapped are delisted, acquired or renamed companies and group by ticker. Reassigned tickers are an unverified risk.
+- **Dedup:** exact duplicates (question, page, program, answer) are removed from train/dev and kept in test (counted). FinQA: 55 removed (48 train, 7 dev), 9 kept in test. 9 same-question/different-answer groups are kept as separate items. Near-duplicate context vs test (≥50% of 12-token shingles): 265 FinQA train/dev records on 89 pages are flagged only (split exception); other sources will be dropped.
+- **Release now:** program train 6,203 / dev 876 / test 1,147; leakage report all zero.
+
+### v2 Phase 1: ConvFinQA adapter (2026-12-02)
+
+- **Adapter:** one record per turn. Turns whose program parses go to the program track; bare value lookups go to answer_only with no program. Earlier turns go into `history`, and FinQA parents into `linked_ids`. Dedup now includes the history in its exact-duplicate key.
+- **Measured:** all 8,196 train/dev program turns execute to `exe_ans_list`; all 4,507 parent questions link to FinQA; 35 repeated-conversation turns removed.
+- **Release now:** program train 13,380 / dev 1,877 / test 1,147; answer_only train 3,895 / dev 486; leakage report all zero.
+
+### v2 Phase 1: MultiHiertt adapter (2026-12-02)
+
+- **Adapter:** one record per question. Paragraphs go to `pre_text`, HTML tables are parsed into marker-separated rows, and text/table evidence keys keep the source's own sentences. Arithmetic questions with a parseable program go to the program track; span questions go to the evidence track.
+- **Dedup change:** near-duplicate overlap is now containment, meaning shared shingles divided by the smaller context. A new rule drops a non-FinQA-family train/dev record that contains a FinQA page from the other of train/dev.
+  - **Why:** MultiHiertt documents combine several FinQA pages, so the old own-share measure (also used in the registry) undercounted overlap.
+- **Measured:**
+  - The 8,874 records cover 2,093 distinct documents, and about 1,900 of those contain ≥50% of some FinQA page.
+  - All programs execute.
+  - 963 records were dropped for containing a FinQA test page and 1,576 for cross-split overlap. 802 of 1,044 dev records were dropped.
+  - FinQA-family near-test flags rose from 757 to 921 under containment.
+- **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 1,219 / dev 37; answer_only train 3,895 / dev 486; leakage report all zero.
+- **Open:** MultiHiertt documents that contain only FinQA pages from the other split could be moved to that split instead of dropped. That would be a split change for a source without company identity, so it awaits a decision.
+
+### v2 Phase 1: TAT-QA adapter (2026-12-02)
+
+- **Adapter:** one record per question. Paragraph evidence comes from `rel_paragraphs`; questions with no paragraph evidence go to answer_only. `derivation` and `scale` are new schema fields kept as given; derivations are not converted into FinQA programs. Licence recorded as CC-BY-4.0, with the non-commercial conflict noted in the attribution.
+- **Measured:** 14,883 train/dev questions, 14,880 kept; 3 exact duplicates removed; 0 dropped for FinQA overlap.
+- **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 8,542 / dev 938; answer_only train 9,785 / dev 1,252; leakage report all zero.
+
+### v2 Phase 1: DocFinQA links (2026-12-02)
+
+- **Output:** a link table `links/docfinqa.parquet` instead of QA records, because the filing `Context` is not redistributed and DocFinQA has no filing identifiers. Each row has the DocFinQA id, question, answer, program, context SHA-256, context word count and matching FinQA ids (same split, normalised question, narrowed by answer).
+- **Measured:** 6,515 train/dev links: 6,490 unique, 25 ambiguous (generic wordings), 0 unlinked. The build now takes about 72 s with the 3.6 GB train file.
+- **Release QA records unchanged;** leakage report all zero.
+
+### v2 Phase 1: BizBench SEC-NUM adapter (2026-12-02)
+
+- **Adapter:** SEC-NUM task only, as answer_only span records with the filing excerpt in `pre_text`. CodeFinQA, CodeTAT-QA and FinCode are not added (they restate existing items or are negligible). No company identity, so all records stay in train.
+- **Measured:** 6,846 records, 6,844 kept (2 dropped for containing a FinQA dev page); all kept answers appear verbatim in their excerpt.
+- **Release now:** program train 18,254 / dev 2,082 / test 1,147; evidence train 8,542 / dev 938; answer_only train 16,629 / dev 1,252; DocFinQA links 6,515; leakage report all zero.

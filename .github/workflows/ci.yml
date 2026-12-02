@@ -17,7 +17,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       # CPU-only: tests use stub models, so torch and model weights are not needed.
       - name: Install
-        run: uv sync --locked --extra dev --extra app --extra research
+        run: uv sync --locked --extra dev --extra app --extra research --extra dataset
       - name: Lint
         run: uv run ruff check .
       - name: Format

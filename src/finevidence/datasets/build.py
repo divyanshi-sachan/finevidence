@@ -1,0 +1,136 @@
+"""Build dataset v1 (FinQA family, MultiHiertt, TAT-QA, SEC-NUM): verify, split, dedup, export.
+
+Run ``python -m finevidence.datasets.build [--include-test]`` after
+``python -m finevidence.datasets.probe finqa``, ``... probe convfinqa``,
+``... probe multihiertt``, ``... probe tatqa`` and ``... probe bizbench``. Upstream test
+is added only with ``--include-test`` and only ever lands in release test; it is never used
+to select or tune.
+Program records that fail verification are dropped and counted in the manifest. CIKs come
+from the pinned SEC ``company_tickers.json`` (``probe sec_edgar``); duplicates are handled by
+``dedup.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+from collections import Counter
+from itertools import chain
+from pathlib import Path
+from typing import Any
+
+from finevidence.datasets.companies import attach_ciks, load_ticker_ciks
+from finevidence.datasets.dedup import deduplicate
+from finevidence.datasets.export import write_release
+from finevidence.datasets.schema import DatasetRecord, validate_record
+from finevidence.datasets.sources.bizbench import load_secnum_records
+from finevidence.datasets.sources.convfinqa import finqa_index, load_convfinqa_records
+from finevidence.datasets.sources.docfinqa import (
+    DocFinqaLink,
+    finqa_candidates,
+    load_docfinqa_links,
+)
+from finevidence.datasets.sources.finqa import load_finqa_records
+from finevidence.datasets.sources.multihiertt import load_multihiertt_records
+from finevidence.datasets.sources.tatqa import load_tatqa_records
+from finevidence.datasets.splits import assign_release_splits, leakage_report
+from finevidence.datasets.verify import verify_record
+
+
+def _git_commit() -> str | None:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def build_docfinqa_links(
+    raw_dir: Path, records: list[DatasetRecord]
+) -> tuple[list[DocFinqaLink], dict[str, Any]]:
+    """Link DocFinQA train/dev to the released FinQA records; skipped if not downloaded."""
+    if not (raw_dir / "train.json").exists() or not (raw_dir / "dev.json").exists():
+        return [], {"included": False, "reason": f"{raw_dir}/train.json or dev.json missing"}
+    links = list(load_docfinqa_links(raw_dir, finqa_candidates(records)))
+    counts: Counter[str] = Counter()
+    for link in links:
+        size = len(link.finqa_ids)
+        status = "unlinked" if size == 0 else "unique" if size == 1 else "ambiguous"
+        counts[f"{link.split}/{status}"] += 1
+    return links, {"included": True, **dict(sorted(counts.items()))}
+
+
+def build_records(
+    raw_root: Path, include_test: bool
+) -> tuple[list[DatasetRecord], list[DocFinqaLink], dict[str, Any]]:
+    splits = ("train", "dev", "test") if include_test else ("train", "dev")
+    kept: list[DatasetRecord] = []
+    dropped: Counter[str] = Counter()
+    grounding_notes = 0
+    finqa = list(load_finqa_records(raw_root / "finqa", splits))
+    convfinqa = load_convfinqa_records(raw_root / "convfinqa", finqa_index(finqa))
+    multihiertt = load_multihiertt_records(raw_root / "multihiertt")
+    tatqa = load_tatqa_records(raw_root / "tatqa")
+    secnum = load_secnum_records(raw_root / "bizbench")
+    for record in chain(finqa, convfinqa, multihiertt, tatqa, secnum):
+        verify_record(record)
+        if record.verification_status == "unverified":
+            dropped[f"{record.source}/{record.upstream_split}: {record.verification_detail}"] += 1
+            continue
+        grounding_notes += record.verification_status == "verified" and bool(
+            record.verification_detail
+        )
+        kept.append(record)
+    tickers = raw_root / "sec_edgar" / "company_tickers.json"
+    if not tickers.exists():
+        raise FileNotFoundError(
+            f"{tickers} is missing; run the sec_edgar probe with SEC_USER_AGENT set"
+        )
+    cik_coverage = attach_ciks(kept, load_ticker_ciks(tickers))
+    assign_release_splits(kept)
+    kept, dedup_report = deduplicate(kept)
+    invalid = {r.id: problems for r in kept if (problems := validate_record(r))}
+    if invalid:
+        raise ValueError(f"{len(invalid)} invalid records, e.g. {next(iter(invalid.items()))}")
+    leakage = leakage_report(kept)
+    if any(leakage.values()):
+        raise ValueError(f"leakage check failed: {leakage}")
+    links, link_report = build_docfinqa_links(raw_root / "docfinqa", kept)
+    report = {
+        "docfinqa_links": link_report,
+        "dropped_unverified": dict(sorted(dropped.items())),
+        "verified_with_ungrounded_operands": grounding_notes,
+        "cik_coverage": cik_coverage,
+        "dedup": dedup_report,
+        "leakage": leakage,
+        "upstream_splits_included": list(splits),
+    }
+    return kept, links, report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--raw-root", type=Path, default=Path("data/raw"))
+    parser.add_argument("--out", type=Path, default=Path("data/processed/finevidence_v1"))
+    parser.add_argument("--include-test", action="store_true")
+    arguments = parser.parse_args()
+    records, links, report = build_records(arguments.raw_root, arguments.include_test)
+    command = "python -m finevidence.datasets.build" + (
+        " --include-test" if arguments.include_test else ""
+    )
+    manifest = write_release(
+        records,
+        arguments.out,
+        {"build_command": command, "git_commit": _git_commit(), **report},
+        links,
+    )
+    for name, count in manifest["files"].items():
+        print(f"{name}: {count}")
+    print(f"docfinqa links: {report['docfinqa_links']}")
+    print(f"dropped unverified: {sum(report['dropped_unverified'].values())}")
+    print(f"cik: {report['cik_coverage']}; dedup: {report['dedup']}; leakage: {report['leakage']}")
+
+
+if __name__ == "__main__":
+    main()
