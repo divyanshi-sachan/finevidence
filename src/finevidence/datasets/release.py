@@ -252,7 +252,7 @@ def _source_list(sources: set[str]) -> str:
     return ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else names[0]
 
 
-def _hf_header(files: Mapping[str, int]) -> str:
+def _hf_header(files: Mapping[str, int], hf_repo: str | None = None) -> str:
     """Hugging Face dataset-card YAML: licence pointer and one config per track."""
     configs = []
     for track in ("program", "evidence", "answer_only"):
@@ -271,9 +271,13 @@ def _hf_header(files: Mapping[str, int]) -> str:
         "---\n"
         "pretty_name: FinEvidence v1\n"
         "license: other\n"
-        "license_name: per-source licences (MIT, Apache-2.0, SEC public information)\n"
-        "license_link: LICENSES/README.md\n"
-        "language:\n- en\n"
+        "license_name: per-source-licences\n"
+        + (
+            f"license_link: https://huggingface.co/datasets/{hf_repo}/blob/main/LICENSES/README.md\n"
+            if hf_repo
+            else ""
+        )
+        + "language:\n- en\n"
         "task_categories:\n- question-answering\n- table-question-answering\n"
         "tags:\n- finance\n- numerical-reasoning\n- program-synthesis\n- sec-filings\n"
         f"size_categories:\n- {size}\n"
