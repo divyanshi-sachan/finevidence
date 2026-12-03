@@ -210,6 +210,12 @@ hf upload <hf-user>/finevidence-v1 data/processed/finevidence_v1 . --repo-type d
 kaggle datasets create -p data/interim/kaggle_finevidence_v1 --public
 ```
 
+**Published 2026-12-03 (public):**
+
+- Hugging Face: <https://huggingface.co/datasets/Divyanshi90/finevidence-v1>, commit `9f402e6`. The first upload was rejected for card YAML (`license_name` must be lowercase, `license_link` a full URL); both were fixed before the files were published.
+- Kaggle: <https://www.kaggle.com/datasets/divyanshisachan/finevidence-v1>, status `ready`, 19 flat files.
+- Built at git commit `1c0aa1f` with `--include-test --exclude-source tatqa --hf-repo Divyanshi90/finevidence-v1 --kaggle-dataset divyanshisachan/finevidence-v1`. Personal details were checked to be absent from the release files before upload.
+
 Release without TAT-QA: program train 34,179 / dev 4,212 / test 3,926; evidence train 1,219 / dev 37; answer_only train 10,739 / dev 486; DocFinQA links 6,515. Leakage report all zero; `croissant.json` validates with `mlcroissant` 1.1.1.
 
 ## Not yet built

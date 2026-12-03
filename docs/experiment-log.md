@@ -524,3 +524,9 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Decisions (user):** publish on Hugging Face and Kaggle, public, without TAT-QA until its licence conflict is resolved.
 - **Changes:** `--exclude-source`; the card gains a Hugging Face YAML header (configs per track) and source-dependent text; `publish.py stage-kaggle` (flat files + `dataset-metadata.json`); the loader reads either layout; the build clears stale track folders and licences.
 - **Release without TAT-QA:** program 34,179 / 4,212 / 3,926; evidence 1,219 / 37; answer_only 10,739 / 486; links 6,515. Leakage all zero; Croissant validates.
+
+### v2 Phase 1: dataset v1 published (2026-12-03)
+
+- **Hugging Face:** https://huggingface.co/datasets/Divyanshi90/finevidence-v1 (public, commit `9f402e6`); configs program, evidence, answer_only, docfinqa_links. The first upload failed card validation (licence fields) and was fixed.
+- **Kaggle:** https://www.kaggle.com/datasets/divyanshisachan/finevidence-v1 (public, ready).
+- **Build:** git commit `1c0aa1f`, TAT-QA excluded. Same counts as the previous entry; leakage all zero; Croissant validates.
