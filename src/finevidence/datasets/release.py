@@ -325,7 +325,7 @@ def dataset_card(manifest: Mapping[str, Any]) -> str:
         else ""
     )
     return (
-        _hf_header(files)
+        _hf_header(files, manifest.get("hf_repo"))
         + f"""# FinEvidence v1
 
 Numerical question answering over financial reports (tables plus narrative text), merged

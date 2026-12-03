@@ -32,6 +32,7 @@ def test_kaggle_stage_is_flat_has_metadata_and_still_loads(tmp_path: Path) -> No
     card = (release / "README.md").read_text()
     assert card.startswith("---\n") and "config_name: program" in card
     assert 'load_dataset("me/finevidence-v1", "program")' in card
+    assert "license_link: https://huggingface.co/datasets/me/finevidence-v1/blob/main/" in card
     out = stage_kaggle(release, tmp_path / "kaggle", "me/finevidence-v1")
     names = {p.name for p in out.iterdir()}
     assert {"program_train.parquet", "LICENSE.md", "LICENSE_finqa.md", "README.md"} <= names
