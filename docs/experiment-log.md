@@ -518,3 +518,9 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Croissant:** the first `mlcroissant` 1.1.1 validation crashed because each FileSet and RecordSet shared an `@id`; ids are now distinct. The file now uses the official 1.0 `@context` and adds `datePublished`. `validate` passes with no errors or warnings, and `load` reads all three record sets, including nested fields.
 - **Licences:** the official Apache-2.0 text (SHA-256 pinned) ships in the package and is written into `LICENSES/` for Apache-2.0 sources. The wheel was built and checked to include it.
 - **Release counts unchanged;** leakage report all zero. Phase 1 planned work is complete.
+
+### v2 Phase 1: publishing preparation (2026-12-02)
+
+- **Decisions (user):** publish on Hugging Face and Kaggle, public, without TAT-QA until its licence conflict is resolved.
+- **Changes:** `--exclude-source`; the card gains a Hugging Face YAML header (configs per track) and source-dependent text; `publish.py stage-kaggle` (flat files + `dataset-metadata.json`); the loader reads either layout; the build clears stale track folders and licences.
+- **Release without TAT-QA:** program 34,179 / 4,212 / 3,926; evidence 1,219 / 37; answer_only 10,739 / 486; links 6,515. Leakage all zero; Croissant validates.

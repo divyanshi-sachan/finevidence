@@ -135,7 +135,9 @@ _ARROW_TO_CROISSANT = {
 
 def write_licenses(out_dir: Path, sources: set[str]) -> None:
     folder = out_dir / "LICENSES"
-    folder.mkdir(parents=True, exist_ok=True)
+    if folder.exists():
+        shutil.rmtree(folder)  # drop notices of sources left out of this build
+    folder.mkdir(parents=True)
     index = ["# Licences", "", "| Source | Licence | Reference |", "|---|---|---|"]
     for source in sorted(sources):
         licence, url, notice = SOURCE_LICENSES[source]
@@ -203,8 +205,8 @@ def croissant(
         "name": "finevidence_v1",
         "description": (
             "Evidence-grounded numerical question answering over financial reports, merged "
-            "from FinQA, ConvFinQA, MultiHiertt, TAT-QA and BizBench SEC-NUM, with "
-            "execution-verified programs. Per-record licences; see LICENSES/."
+            f"from {_source_list(sources)}, with execution-verified programs. Per-record "
+            "licences; see LICENSES/."
         ),
         "license": sorted({SOURCE_LICENSES[source][1] for source in sources}),
         "version": "1.0.0",
@@ -234,18 +236,98 @@ def croissant(
     }
 
 
+SOURCE_NAMES = {
+    "finqa": "FinQA",
+    "convfinqa": "ConvFinQA",
+    "multihiertt": "MultiHiertt",
+    "tatqa": "TAT-QA",
+    "bizbench_secnum": "BizBench SEC-NUM",
+    "sec_xbrl_synthetic": "synthetic SEC XBRL records",
+    "docfinqa": "DocFinQA (links only)",
+}
+
+
+def _source_list(sources: set[str]) -> str:
+    names = [SOURCE_NAMES[s] for s in sorted(sources, key=list(SOURCE_NAMES).index)]
+    return ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else names[0]
+
+
+def _hf_header(files: Mapping[str, int]) -> str:
+    """Hugging Face dataset-card YAML: licence pointer and one config per track."""
+    configs = []
+    for track in ("program", "evidence", "answer_only"):
+        splits = [s for s in ("train", "dev", "test") if f"{track}/{s}.parquet" in files]
+        if splits:
+            entries = "".join(f"\n  - split: {s}\n    path: {track}/{s}.parquet" for s in splits)
+            configs.append(f"- config_name: {track}\n  data_files:{entries}")
+    if "links/docfinqa.parquet" in files:
+        configs.append(
+            "- config_name: docfinqa_links\n  data_files:"
+            "\n  - split: links\n    path: links/docfinqa.parquet"
+        )
+    total = sum(files.values())
+    size = "10K<n<100K" if total < 100_000 else "100K<n<1M"
+    return (
+        "---\n"
+        "pretty_name: FinEvidence v1\n"
+        "license: other\n"
+        "license_name: per-source licences (MIT, Apache-2.0, SEC public information)\n"
+        "license_link: LICENSES/README.md\n"
+        "language:\n- en\n"
+        "task_categories:\n- question-answering\n- table-question-answering\n"
+        "tags:\n- finance\n- numerical-reasoning\n- program-synthesis\n- sec-filings\n"
+        f"size_categories:\n- {size}\n"
+        "configs:\n" + "\n".join(configs) + "\n---\n\n"
+    )
+
+
+def _where(manifest: Mapping[str, Any]) -> str:
+    hf, kaggle = manifest.get("hf_repo"), manifest.get("kaggle_dataset")
+    lines = []
+    if hf:
+        lines += [
+            "```python",
+            "from datasets import load_dataset",
+            f'program = load_dataset("{hf}", "program")  # also: evidence, answer_only',
+            "```",
+            "",
+            f"Hugging Face: https://huggingface.co/datasets/{hf}",
+        ]
+    if kaggle:
+        lines.append(
+            f"Kaggle: https://www.kaggle.com/datasets/{kaggle} (flat file names, "
+            "e.g. `program_train.parquet`)"
+        )
+    return "\n".join(lines)
+
+
 def dataset_card(manifest: Mapping[str, Any]) -> str:
     files = manifest.get("files", {})
+    contribution = manifest.get("contribution", {})
+    sources = {key.split("/")[0] for key in contribution}
+    if "links/docfinqa.parquet" in files:
+        sources.add("docfinqa")
     rows = "\n".join(f"| `{name}` | {count:,} |" for name, count in sorted(files.items()))
-    contribution = "\n".join(
-        f"| {key} | {count:,} |" for key, count in sorted(manifest.get("contribution", {}).items())
-    )
+    composition = "\n".join(f"| {key} | {count:,} |" for key, count in sorted(contribution.items()))
     leakage = ", ".join(f"{k} = {v}" for k, v in manifest.get("leakage", {}).items())
-    return f"""# FinEvidence v1
+    cik = manifest.get("cik_coverage", {})
+    excluded = manifest.get("excluded_sources", {})
+    excluded_note = (
+        "- Left out of this release: "
+        + ", ".join(f"{SOURCE_NAMES.get(k, k)} ({v:,} records)" for k, v in excluded.items())
+        + ". TAT-QA's README says CC BY 4.0 but its paper says non-commercial use; it will"
+        " be added once the authors confirm.\n"
+        if excluded
+        else ""
+    )
+    return (
+        _hf_header(files)
+        + f"""# FinEvidence v1
 
-Numerical question answering over financial reports: tables plus narrative text, with
-evidence and executable programs where the sources provide them. Built by
-`{manifest.get("build_command")}` at git commit `{manifest.get("git_commit")}`.
+Numerical question answering over financial reports (tables plus narrative text), merged
+from {_source_list(sources)}. Every program record executes to its reference answer on its
+own table. Built by `{manifest.get("build_command")}` at git commit
+`{manifest.get("git_commit")}` on {str(manifest.get("built_utc", ""))[:10]}.
 
 ## Files
 
@@ -253,46 +335,60 @@ evidence and executable programs where the sources provide them. Built by
 |---|---|
 {rows}
 
-Load with `load_finevidence.py` (needs only `pyarrow`). `table` and `answer_value` are JSON
-strings in Parquet.
+{_where(manifest)}
+
+Or use `load_finevidence.py` (needs only `pyarrow`). `table` and `answer_value` are JSON
+strings; `manifest.json` has per-file SHA-256 and every build count.
 
 ## Tracks
 
-- **program:** a FinQA-language program that executes to the reference answer on the
-  record's own table (verified at build time). Includes synthetic XBRL records
-  (`origin = "synthetic"`), which are also fully grounded.
-- **evidence:** supporting paragraph/table evidence, no program.
+- **program:** a FinQA-language program verified by execution. Includes synthetic records
+  (`origin = "synthetic"`) generated from SEC XBRL Company Facts, which must also have
+  every operand present in their context.
+- **evidence:** supporting paragraph or table evidence, no program.
 - **answer_only:** question and answer only (value lookups, span extraction).
+- **docfinqa_links:** DocFinQA questions linked to FinQA ids, with a hash of the filing
+  text instead of the text itself.
 
 ## Composition
 
 | Source / track / split | Records |
 |---|---|
-{contribution}
+{composition}
 
 ## Splits
 
-Upstream test items always go to release test. FinQA, ConvFinQA and DocFinQA keep FinQA's
-page-level splits (FinQA's splits share companies, so company isolation would break
-comparability). Sources with a company identity (CIK) are split by company hash, and
-companies in FinQA test go to test. Sources without identity keep their upstream split.
-Near-duplicate contexts are flagged (FinQA family) or dropped (other sources).
-Leakage report: {leakage}.
+- Upstream test items always go to release test. FinQA test is the published FinQA test
+  set, unchanged.
+- FinQA and ConvFinQA keep FinQA's page-level splits. FinQA's splits share companies, so
+  company isolation would break comparability with published results.
+- Other sources with a company identity are split by company (CIK hash).
+- Synthetic records are split by company; any synthetic record within two years of a
+  FinQA test page of the same company is dropped.
+- Sources without a company identity keep their upstream split.
+- Near-duplicate report pages are flagged (FinQA family) or dropped (other sources).
+- Leakage report: {leakage}.
 
 ## Intended use and limits
 
 - Research on evidence-grounded numerical QA. **Do not train or tune on the test split.**
-- Report human-authored and synthetic results separately.
-- Licences differ per source (see `LICENSES/`); the TAT-QA licence has an unresolved
-  non-commercial conflict.
-- Synthetic records are checked against SEC XBRL facts as retrieved; the SEC disclaims the
-  accuracy of XBRL data.
-- Ticker-to-CIK mapping is verified for current tickers only where `verify-ciks` was run;
-  see `manifest.json`.
+- Report human-authored and synthetic results separately, including on test.
+- Licences differ per source; each record has `license` and `attribution` fields, and
+  `LICENSES/` holds the notices and licence texts.
+{excluded_note}- Synthetic records are checked for consistency with SEC XBRL facts as retrieved;
+  the SEC disclaims the accuracy of XBRL data.
+- Company identity: {cik.get("tickers_mapped", 0)} of
+  {cik.get("tickers_mapped", 0) + cik.get("tickers_unmapped", 0)} FinQA tickers map to a CIK
+  ({cik.get("historical_verified_entries", 0)} through historical entries checked against
+  10-K filings).
 - Documents are US company filings; other markets are not covered.
 
-Full build documentation: `docs/dataset-build.md` in the FinEvidence repository.
+## Source citations
+
+Please cite the original datasets as well as this release; see `LICENSES/` and each
+record's `attribution` field.
 """
+    )
 
 
 def write_release_docs(out_dir: Path, manifest: Mapping[str, Any], schema: pa.Schema) -> None:

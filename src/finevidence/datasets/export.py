@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict
@@ -77,6 +78,9 @@ def write_release(
     links: Iterable[DocFinqaLink] = (),
 ) -> dict[str, Any]:
     """Write ``<out_dir>/<track>/<split>.parquet`` and ``manifest.json``; return the manifest."""
+    for stale in ("program", "evidence", "answer_only", "links"):
+        if (out_dir / stale).is_dir():
+            shutil.rmtree(out_dir / stale)  # a split absent from this build must not linger
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     contribution: Counter[str] = Counter()
     for record in records:

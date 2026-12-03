@@ -25,6 +25,8 @@ def load_table(root: str | Path, track: str, split: str) -> Any:
     if track not in TRACKS or split not in SPLITS:
         raise ValueError(f"track must be one of {TRACKS} and split one of {SPLITS}")
     path = Path(root) / track / f"{split}.parquet"
+    if not path.exists():  # flat layout used on Kaggle
+        path = Path(root) / f"{track}_{split}.parquet"
     if not path.exists():
         raise FileNotFoundError(f"{path} does not exist (this track has no {split} split)")
     return pq.read_table(path)
@@ -44,4 +46,7 @@ def load_docfinqa_links(root: str | Path) -> list[dict[str, Any]]:
     """Return the DocFinQA → FinQA link rows (no filing text)."""
     import pyarrow.parquet as pq
 
-    return pq.read_table(Path(root) / "links" / "docfinqa.parquet").to_pylist()
+    path = Path(root) / "links" / "docfinqa.parquet"
+    if not path.exists():  # flat layout used on Kaggle
+        path = Path(root) / "docfinqa_links.parquet"
+    return pq.read_table(path).to_pylist()
