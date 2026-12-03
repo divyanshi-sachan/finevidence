@@ -341,9 +341,9 @@ answer is reached:
   out against the stated answer.
 - **The evidence.** Many records point to the specific sentences or table cells that
   support the answer.
-- **Where it came from.** Every record keeps its source, licence and company identifiers
-  (SEC CIK, filing accession where available), so results can be traced back to the
-  original report.
+- **Where it came from.** Every record keeps its source dataset, licence and attribution,
+  plus company identifiers (SEC CIK, filing accession) where the source provides them,
+  so results can be traced back to the original material.
 
 ## What it can be used for
 
