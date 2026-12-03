@@ -187,11 +187,37 @@ Output goes to the ignored `data/processed/finevidence_v1/<track>/<split>.parque
 [`release.py`](../src/finevidence/datasets/release.py) writes the following next to the Parquet files:
 
 - **`README.md`:** a dataset card with counts, tracks, composition, splits, the leakage result, intended use and limits.
-- **`croissant.json`:** Croissant 1.0 JSON-LD with one FileSet and RecordSet per track, and fields from the Arrow schema. It was written by hand to the specification and **has not been validated with `mlcroissant`**.
-- **`LICENSES/`:** one file per included source with its licence, reference URL and the copyright notice read in the registry. MIT sources include the MIT text; Apache-2.0 links to the full text.
+- **`croissant.json`:** Croissant 1.0 JSON-LD using the official `@context` (taken from `mlcroissant` 1.1.1), with one FileSet (`<track>-files`) and one RecordSet (`<track>`) per track, and fields from the Arrow schema.
+  - **Validated 2026-12-02 with `mlcroissant` 1.1.1:** `mlcroissant validate` passes with no errors and no warnings.
+  - `mlcroissant load` reads records from all three record sets, including the nested `evidence` and `history` fields.
+  - The first draft crashed the validator because each FileSet and its RecordSet shared an `@id`. Ids are now distinct, and a test checks this.
+  - Reproduce from the release directory: `uvx --from 'mlcroissant[parquet]==1.1.1' mlcroissant validate --jsonld croissant.json`. `mlcroissant` is not a project dependency.
+- **`LICENSES/`:** one file per included source with its licence, reference URL and the copyright notice read in the registry. MIT sources include the MIT text. Apache-2.0 sources include the official licence text, retrieved from <https://www.apache.org/licenses/LICENSE-2.0.txt> on 2026-12-02 and kept in the package as `licenses/Apache-2.0.txt`. Its SHA-256 (`cfc7749b…3d30`) is pinned and checked by a test.
 - **`load_finevidence.py`:** a standalone loader that needs only `pyarrow` and decodes `table` and `answer_value`.
+
+## Publishing (user decisions 2026-12-02)
+
+- **Where:** Hugging Face (canonical; the release directory as is, with the card's YAML header defining configs `program`, `evidence`, `answer_only` and `docfinqa_links`) and Kaggle (a flat copy staged by [`publish.py`](../src/finevidence/datasets/publish.py) with `dataset-metadata.json`).
+- **Visibility:** public on first upload.
+- **TAT-QA is left out** until its authors confirm CC BY 4.0 over the paper's non-commercial wording: `--exclude-source tatqa`. The manifest records the excluded count (14,883), and the card states the reason.
+- The build now clears earlier track folders and `LICENSES/` before writing, so a source or split left out of a build does not leave stale files behind.
+
+```bash
+python -m finevidence.datasets.build --include-test --exclude-source tatqa \
+    --hf-repo <hf-user>/finevidence-v1 --kaggle-dataset <kaggle-user>/finevidence-v1
+python -m finevidence.datasets.publish stage-kaggle --dataset <kaggle-user>/finevidence-v1
+hf upload <hf-user>/finevidence-v1 data/processed/finevidence_v1 . --repo-type dataset
+kaggle datasets create -p data/interim/kaggle_finevidence_v1 --public
+```
+
+**Published 2026-12-03 (public):**
+
+- Hugging Face: <https://huggingface.co/datasets/Divyanshi90/finevidence-v1>, commit `9f402e6`. The first upload was rejected for card YAML (`license_name` must be lowercase, `license_link` a full URL); both were fixed before the files were published.
+- Kaggle: <https://www.kaggle.com/datasets/divyanshisachan/finevidence-v1>, status `ready`, 19 flat files.
+- Built at git commit `1c0aa1f` with `--include-test --exclude-source tatqa --hf-repo Divyanshi90/finevidence-v1 --kaggle-dataset divyanshisachan/finevidence-v1`. Personal details were checked to be absent from the release files before upload.
+
+Release without TAT-QA: program train 34,179 / dev 4,212 / test 3,926; evidence train 1,219 / dev 37; answer_only train 10,739 / dev 486; DocFinQA links 6,515. Leakage report all zero; `croissant.json` validates with `mlcroissant` 1.1.1.
 
 ## Not yet built
 
-- Validating `croissant.json` with `mlcroissant`.
-- Adding the Apache-2.0 full text to `LICENSES/` before a public upload.
+Nothing planned for Phase 1 remains. Open items carried forward: confirm TAT-QA's licence with its authors (registry open item 1), then publish v1.1 with it; and read the original FinTabNet licence before any Phase 3 use (open item 2).

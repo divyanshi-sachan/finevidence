@@ -512,3 +512,21 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **companyfacts (user):** 136 release CIKs fetched.
 - **Build fix:** the cached Company Facts for the superseded BLK CIK (0002012383) still produced 30 synthetic records. Synthetic records are now limited to CIKs that human-authored records name.
 - **Release:** program train 34,179 / dev 4,212 / test 3,926 (synthetic 15,925 / 2,130 / 2,779; 7,047 dropped for test-year conflicts). Leakage report all zero.
+
+### v2 Phase 1: Croissant validation and Apache-2.0 text (2026-12-02)
+
+- **Croissant:** the first `mlcroissant` 1.1.1 validation crashed because each FileSet and RecordSet shared an `@id`; ids are now distinct. The file now uses the official 1.0 `@context` and adds `datePublished`. `validate` passes with no errors or warnings, and `load` reads all three record sets, including nested fields.
+- **Licences:** the official Apache-2.0 text (SHA-256 pinned) ships in the package and is written into `LICENSES/` for Apache-2.0 sources. The wheel was built and checked to include it.
+- **Release counts unchanged;** leakage report all zero. Phase 1 planned work is complete.
+
+### v2 Phase 1: publishing preparation (2026-12-02)
+
+- **Decisions (user):** publish on Hugging Face and Kaggle, public, without TAT-QA until its licence conflict is resolved.
+- **Changes:** `--exclude-source`; the card gains a Hugging Face YAML header (configs per track) and source-dependent text; `publish.py stage-kaggle` (flat files + `dataset-metadata.json`); the loader reads either layout; the build clears stale track folders and licences.
+- **Release without TAT-QA:** program 34,179 / 4,212 / 3,926; evidence 1,219 / 37; answer_only 10,739 / 486; links 6,515. Leakage all zero; Croissant validates.
+
+### v2 Phase 1: dataset v1 published (2026-12-03)
+
+- **Hugging Face:** https://huggingface.co/datasets/Divyanshi90/finevidence-v1 (public, commit `9f402e6`); configs program, evidence, answer_only, docfinqa_links. The first upload failed card validation (licence fields) and was fixed.
+- **Kaggle:** https://www.kaggle.com/datasets/divyanshisachan/finevidence-v1 (public, ready).
+- **Build:** git commit `1c0aa1f`, TAT-QA excluded. Same counts as the previous entry; leakage all zero; Croissant validates.

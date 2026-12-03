@@ -68,7 +68,7 @@ def build_docfinqa_links(
 
 
 def build_records(
-    raw_root: Path, include_test: bool
+    raw_root: Path, include_test: bool, exclude_sources: frozenset[str] = frozenset()
 ) -> tuple[list[DatasetRecord], list[DocFinqaLink], dict[str, Any]]:
     splits = ("train", "dev", "test") if include_test else ("train", "dev")
     kept: list[DatasetRecord] = []
@@ -81,7 +81,11 @@ def build_records(
     secnum = load_secnum_records(raw_root / "bizbench")
     companyfacts = raw_root / "sec_edgar" / "companyfacts"
     synthetic = load_synthetic_records(companyfacts) if companyfacts.is_dir() else iter(())
+    excluded: Counter[str] = Counter()
     for record in chain(finqa, convfinqa, multihiertt, tatqa, secnum, synthetic):
+        if record.source in exclude_sources:
+            excluded[record.source] += 1
+            continue
         verify_record(record)
         if record.verification_status == "unverified":
             dropped[f"{record.source}/{record.upstream_split}: {record.verification_detail}"] += 1
@@ -116,6 +120,7 @@ def build_records(
     links, link_report = build_docfinqa_links(raw_root / "docfinqa", kept)
     report = {
         "docfinqa_links": link_report,
+        "excluded_sources": dict(sorted(excluded.items())),
         "synthetic_dropped_test_year_conflict": len(conflicts),
         "synthetic_dropped_company_not_in_release": outside,
         "dropped_unverified": dict(sorted(dropped.items())),
@@ -136,15 +141,32 @@ def main() -> None:
     parser.add_argument("--raw-root", type=Path, default=Path("data/raw"))
     parser.add_argument("--out", type=Path, default=Path("data/processed/finevidence_v1"))
     parser.add_argument("--include-test", action="store_true")
+    parser.add_argument(
+        "--exclude-source",
+        action="append",
+        default=[],
+        help="leave a source out of the release (repeatable), e.g. --exclude-source tatqa",
+    )
+    parser.add_argument("--hf-repo", help="Hugging Face dataset id named in the card")
+    parser.add_argument("--kaggle-dataset", help="Kaggle dataset id named in the card")
     arguments = parser.parse_args()
-    records, links, report = build_records(arguments.raw_root, arguments.include_test)
-    command = "python -m finevidence.datasets.build" + (
-        " --include-test" if arguments.include_test else ""
+    exclude = frozenset(arguments.exclude_source)
+    records, links, report = build_records(arguments.raw_root, arguments.include_test, exclude)
+    command = (
+        "python -m finevidence.datasets.build"
+        + (" --include-test" if arguments.include_test else "")
+        + "".join(f" --exclude-source {source}" for source in sorted(exclude))
     )
     manifest = write_release(
         records,
         arguments.out,
-        {"build_command": command, "git_commit": _git_commit(), **report},
+        {
+            "build_command": command,
+            "git_commit": _git_commit(),
+            "hf_repo": arguments.hf_repo,
+            "kaggle_dataset": arguments.kaggle_dataset,
+            **report,
+        },
         links,
     )
     for name, count in manifest["files"].items():
