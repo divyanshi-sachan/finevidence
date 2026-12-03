@@ -328,10 +328,36 @@ def dataset_card(manifest: Mapping[str, Any]) -> str:
         _hf_header(files, manifest.get("hf_repo"))
         + f"""# FinEvidence v1
 
-Numerical question answering over financial reports (tables plus narrative text), merged
-from {_source_list(sources)}. Every program record executes to its reference answer on its
-own table. Built by `{manifest.get("build_command")}` at git commit
-`{manifest.get("git_commit")}` on {str(manifest.get("built_utc", ""))[:10]}.
+FinEvidence is a dataset for answering **numerical questions about company financial
+reports**, such as "What was the percentage change in operating income from 2017 to
+2018?". Each record pairs a question with the part of an annual report needed to answer
+it (a table and the text around it) and the correct answer.
+
+What makes it different from a plain question-answer set is that it shows **how** each
+answer is reached:
+
+- **The calculation.** Most records include the arithmetic as a short program, for
+  example `subtract(1120, 950), divide(#0, 950)`. Every program has been run and checks
+  out against the stated answer.
+- **The evidence.** Many records point to the specific sentences or table cells that
+  support the answer.
+- **Where it came from.** Every record keeps its source, licence and company identifiers
+  (SEC CIK, filing accession where available), so results can be traced back to the
+  original report.
+
+## What it can be used for
+
+- **Training and evaluating financial QA models** that must calculate an answer, not just
+  look it up.
+- **Program generation:** teaching a model to write the calculation, which can then be
+  executed and checked, instead of producing a number directly.
+- **Evidence retrieval:** finding the facts in a long report that a question depends on.
+- **Conversational QA:** follow-up questions that depend on earlier turns ("and in
+  2008?"), from ConvFinQA.
+- **Long-document retrieval:** the DocFinQA links connect questions to full SEC filings
+  (the filings themselves are not included).
+- **Benchmarking:** the FinQA test set is included unchanged, so results stay comparable
+  with published FinQA work.
 
 ## Files
 
@@ -389,8 +415,13 @@ strings; `manifest.json` has per-file SHA-256 and every build count.
 
 ## Source citations
 
-Please cite the original datasets as well as this release; see `LICENSES/` and each
-record's `attribution` field.
+Built from {_source_list(sources)}. Please cite the original datasets as well as this
+release; see `LICENSES/` and each record's `attribution` field.
+
+## Build
+
+Built by `{manifest.get("build_command")}` at git commit `{manifest.get("git_commit")}` on
+{str(manifest.get("built_utc", ""))[:10]}.
 """
     )
 
