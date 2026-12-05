@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-TRACKS = ("program", "evidence", "answer_only")
+TRACKS = ("program", "evidence", "answer_only", "fresh", "robustness")
 SPLITS = ("train", "dev", "test")
 
 

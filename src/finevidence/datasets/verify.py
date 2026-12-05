@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from finevidence.datasets.schema import DatasetRecord
+from finevidence.datasets.schema import PROGRAM_TRACKS, DatasetRecord
 from finevidence.evaluation.execution import ComparisonStatus, compare_execution
 from finevidence.evaluation.grounding import operand_grounding
 from finevidence.reasoning.executor import execute_program
@@ -20,7 +20,7 @@ def verify_record(record: DatasetRecord) -> DatasetRecord:
     reported in the detail but does not change the status of human-authored records;
     synthetic records must be fully grounded.
     """
-    if record.track != "program":
+    if record.track not in PROGRAM_TRACKS:
         record.verification_status = "not_applicable"
         return record
     if not record.program or record.answer_value is None:

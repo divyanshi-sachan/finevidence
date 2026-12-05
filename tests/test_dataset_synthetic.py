@@ -71,3 +71,24 @@ def test_synthetic_records_near_a_finqa_test_page_of_the_same_company_are_droppe
     far = replace(page, id="finqa:BLL/2020/page_1.pdf-1", fiscal_year=2020)
     assert synthetic_test_year_conflicts([*synthetic, page]) == {r.id for r in synthetic}
     assert synthetic_test_year_conflicts([*synthetic, far]) == set()
+
+
+def test_years_after_max_year_are_reserved_for_the_fresh_set() -> None:
+    from finevidence.datasets.synthetic import MAX_YEAR
+
+    facts = {
+        "cik": 1,
+        "facts": {
+            "us-gaap": {
+                "Revenues": {
+                    "units": {
+                        "USD": [
+                            {"val": 1, "frame": f"CY{MAX_YEAR}"},
+                            {"val": 2, "frame": f"CY{MAX_YEAR + 1}"},
+                        ]
+                    }
+                }
+            }
+        },
+    }
+    assert company_records(facts) == []

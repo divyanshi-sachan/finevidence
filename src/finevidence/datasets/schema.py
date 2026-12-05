@@ -10,7 +10,9 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-TRACKS = ("program", "evidence", "answer_only")
+TRACKS = ("program", "evidence", "answer_only", "fresh", "robustness")
+# Tracks whose records carry an executable program (fresh/robustness are evaluation-only).
+PROGRAM_TRACKS = ("program", "fresh", "robustness")
 ORIGINS = ("human", "synthetic")
 SPLITS = ("train", "dev", "test")
 VERIFICATION_STATUSES = ("verified", "unverified", "not_applicable")
@@ -60,6 +62,9 @@ class DatasetRecord:
     verification_status: str = "unverified"
     verification_detail: str | None = None
     release_split: str | None = None
+    # Fresh and robustness records: "finqa" for FinQA's companies, "large_filer" for companies
+    # added from configs/fresh_extra_ciks.toml (unseen in any training source).
+    company_group: str | None = None
 
     def to_row(self) -> dict[str, Any]:
         """Flatten for Parquet: the table and a mixed-type answer value become JSON strings."""
@@ -85,7 +90,7 @@ def validate_record(record: DatasetRecord) -> list[str]:
     for name in ("id", "source", "source_id", "question", "license", "attribution"):
         if not getattr(record, name):
             problems.append(f"{name} is empty")
-    if record.track == "program" and not record.program:
+    if record.track in PROGRAM_TRACKS and not record.program:
         problems.append("program track requires a program")
     if record.track == "evidence" and not record.evidence:
         problems.append("evidence track requires evidence")

@@ -53,6 +53,7 @@ ARROW_SCHEMA = pa.schema(
         ("verification_status", pa.string()),
         ("verification_detail", pa.string()),
         ("release_split", pa.string()),
+        ("company_group", pa.string()),
     ]
 )
 
@@ -78,7 +79,7 @@ def write_release(
     links: Iterable[DocFinqaLink] = (),
 ) -> dict[str, Any]:
     """Write ``<out_dir>/<track>/<split>.parquet`` and ``manifest.json``; return the manifest."""
-    for stale in ("program", "evidence", "answer_only", "links"):
+    for stale in ("program", "evidence", "answer_only", "fresh", "robustness", "links"):
         if (out_dir / stale).is_dir():
             shutil.rmtree(out_dir / stale)  # a split absent from this build must not linger
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}

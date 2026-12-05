@@ -19,10 +19,14 @@ from itertools import chain
 from pathlib import Path
 from typing import Any
 
+from finevidence.datasets.audit import AUDIT_SHEETS, read_audit
 from finevidence.datasets.companies import attach_ciks, load_ticker_ciks
 from finevidence.datasets.dedup import deduplicate
-from finevidence.datasets.edgar import load_historical_ciks
+from finevidence.datasets.edgar import load_extra_ciks, load_historical_ciks
 from finevidence.datasets.export import write_release
+from finevidence.datasets.fresh import SOURCE as FRESH_SOURCE
+from finevidence.datasets.fresh import load_fresh_records
+from finevidence.datasets.robustness import robustness_records
 from finevidence.datasets.schema import DatasetRecord, validate_record
 from finevidence.datasets.sources.bizbench import load_secnum_records
 from finevidence.datasets.sources.convfinqa import finqa_index, load_convfinqa_records
@@ -65,6 +69,39 @@ def build_docfinqa_links(
         status = "unlinked" if size == 0 else "unique" if size == 1 else "ambiguous"
         counts[f"{link.split}/{status}"] += 1
     return links, {"included": True, **dict(sorted(counts.items()))}
+
+
+def build_fresh(
+    edgar_root: Path, release_ciks: set[str | None], exclude_sources: frozenset[str]
+) -> tuple[list[DatasetRecord], dict[str, Any]]:
+    """Verified fresh 2022–2025 records (``fresh.py``) for release companies and the large
+    filers in ``configs/fresh_extra_ciks.toml``, each tagged with its ``company_group``."""
+    if FRESH_SOURCE in exclude_sources:
+        return [], {"excluded": True}
+    extra = set(load_extra_ciks()) - release_ciks
+    records, unverified = [], 0
+    for record in load_fresh_records(edgar_root):
+        if record.cik in release_ciks:
+            record.company_group = "finqa"
+        elif record.cik in extra:
+            record.company_group = "large_filer"
+        else:
+            continue
+        if verify_record(record).verification_status == "verified":
+            records.append(record)
+        else:
+            unverified += 1
+    return records, {
+        "records": len(records),
+        "companies": len({r.cik for r in records}),
+        "companies_by_group": dict(
+            sorted(Counter(g for g, _ in {(r.company_group, r.cik) for r in records}).items())
+        ),
+        "records_by_group": dict(sorted(Counter(r.company_group for r in records).items())),
+        "dropped_unverified": unverified,
+        "by_template": dict(sorted(Counter(r.answer_type for r in records).items())),
+        "by_fiscal_year": dict(sorted(Counter(r.fiscal_year for r in records).items())),
+    }
 
 
 def build_records(
@@ -111,6 +148,10 @@ def build_records(
     conflicts = synthetic_test_year_conflicts(kept)
     kept = [record for record in kept if record.id not in conflicts]
     kept, dedup_report = deduplicate(kept)
+    # Evaluation-only tracks, added after dedup and splitting: they are never trained on.
+    fresh, fresh_report = build_fresh(raw_root / "sec_edgar", release_ciks, exclude_sources)
+    robustness = robustness_records([*kept, *fresh])
+    kept = [*kept, *fresh, *robustness]
     invalid = {r.id: problems for r in kept if (problems := validate_record(r))}
     if invalid:
         raise ValueError(f"{len(invalid)} invalid records, e.g. {next(iter(invalid.items()))}")
@@ -120,6 +161,10 @@ def build_records(
     links, link_report = build_docfinqa_links(raw_root / "docfinqa", kept)
     report = {
         "docfinqa_links": link_report,
+        "fresh": fresh_report,
+        "fresh_audit": read_audit(),
+        "fresh_audit_large_filer": read_audit(AUDIT_SHEETS["large_filer"]),
+        "robustness": dict(sorted(Counter(r.answer_type for r in robustness).items())),
         "excluded_sources": dict(sorted(excluded.items())),
         "synthetic_dropped_test_year_conflict": len(conflicts),
         "synthetic_dropped_company_not_in_release": outside,

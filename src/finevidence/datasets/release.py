@@ -84,6 +84,13 @@ SOURCE_LICENSES: dict[str, tuple[str, str, str]] = {
         "Generated from SEC EDGAR XBRL Company Facts. Source: U.S. Securities and Exchange "
         "Commission. Not endorsed by the SEC; the SEC disclaims the accuracy of XBRL data.",
     ),
+    "sec_fresh": (
+        "SEC public information",
+        "https://www.sec.gov/privacy",
+        "Questions generated over 10-K financial statements as rendered by SEC EDGAR, with "
+        "values checked against XBRL Company Facts. Source: U.S. Securities and Exchange "
+        "Commission. Not endorsed by the SEC.",
+    ),
 }
 
 # Official Croissant 1.0 @context, as produced by mlcroissant 1.1.1 (make_context).
@@ -243,6 +250,7 @@ SOURCE_NAMES = {
     "tatqa": "TAT-QA",
     "bizbench_secnum": "BizBench SEC-NUM",
     "sec_xbrl_synthetic": "synthetic SEC XBRL records",
+    "sec_fresh": "fresh FY2022–2025 10-K statement questions",
     "docfinqa": "DocFinQA (links only)",
 }
 
@@ -255,7 +263,7 @@ def _source_list(sources: set[str]) -> str:
 def _hf_header(files: Mapping[str, int], hf_repo: str | None = None) -> str:
     """Hugging Face dataset-card YAML: licence pointer and one config per track."""
     configs = []
-    for track in ("program", "evidence", "answer_only"):
+    for track in ("program", "evidence", "answer_only", "fresh", "robustness"):
         splits = [s for s in ("train", "dev", "test") if f"{track}/{s}.parquet" in files]
         if splits:
             entries = "".join(f"\n  - split: {s}\n    path: {track}/{s}.parquet" for s in splits)
@@ -324,6 +332,44 @@ def dataset_card(manifest: Mapping[str, Any]) -> str:
         if excluded
         else ""
     )
+    fresh = manifest.get("fresh") or {}
+    fresh_line = (
+        f"{fresh.get('records', 0):,} records from {fresh.get('companies', 0)} companies "
+        "(`company_group`: "
+        + ", ".join(
+            f"{group} {fresh.get('companies_by_group', {}).get(group, 0)} companies / "
+            f"{count:,} records"
+            for group, count in fresh.get("records_by_group", {}).items()
+        )
+        + "; `large_filer` companies are the largest 10-K filers by 2024 revenue that no other "
+        "record in this release names)."
+        if fresh.get("records")
+        else ""
+    )
+    robust = manifest.get("robustness") or {}
+    robust_line = (
+        "Counts: " + ", ".join(f"{k.split(':')[-1]} {v:,}" for k, v in sorted(robust.items())) + "."
+        if robust
+        else ""
+    )
+    audit = manifest.get("fresh_audit") or {}
+    notes = "; ".join(note for note in audit.get("incorrect_notes", []) if note)
+    audit_line = (
+        f"A manual audit of {audit['checked']} random fresh records (sampled before the "
+        f"`large_filer` companies were added, so all from FinQA's companies) found "
+        f"{audit['incorrect']} incorrect" + (f" ({notes})." if notes else ".")
+        if audit.get("checked")
+        else "A manual audit of a random sample is pending; until it is reported here, treat "
+        "the fresh track's question quality as unaudited."
+    )
+    large = manifest.get("fresh_audit_large_filer") or {}
+    large_notes = "; ".join(note for note in large.get("incorrect_notes", []) if note)
+    audit_line += (
+        f" A separate manual audit of {large['checked']} random `large_filer` records found "
+        f"{large['incorrect']} incorrect" + (f" ({large_notes})." if large_notes else ".")
+        if large.get("checked")
+        else " `large_filer` records have not been manually audited yet."
+    )
     return (
         _hf_header(files, manifest.get("hf_repo"))
         + f"""# FinEvidence v1
@@ -358,6 +404,12 @@ answer is reached:
   (the filings themselves are not included).
 - **Benchmarking:** the FinQA test set is included unchanged, so results stay comparable
   with published FinQA work.
+- **Contamination-resistant evaluation:** the `fresh` track asks multi-step questions over
+  real fiscal 2022–2025 10-K statements, years no source dataset covers and that the
+  synthetic training records stop before (fiscal 2021).
+- **Robustness testing:** the `robustness` track presents the same questions with the
+  table reformatted (no separators, reversed columns, shuffled rows, rescaled units), each
+  linked to its original, so accuracy drops can be measured pair by pair.
 
 ## Files
 
@@ -377,6 +429,14 @@ strings; `manifest.json` has per-file SHA-256 and every build count.
   every operand present in their context.
 - **evidence:** supporting paragraph or table evidence, no program.
 - **answer_only:** question and answer only (value lookups, span extraction).
+- **fresh** (test only): questions over FinQA companies' own fiscal 2022–2025 10-K
+  statements (income statement, balance sheet, cash flow) as rendered by SEC EDGAR. Every
+  number used is confirmed against an XBRL Company Facts value; templates are change,
+  percentage change, ratio (e.g. gross margin), change in ratio, three-year average and
+  two-year CAGR. {fresh_line}
+- **robustness:** table-presentation variants of verified fresh records (test) and FinQA
+  dev records (dev), each with `linked_ids` naming its original and re-verified by
+  execution. {robust_line}
 - **docfinqa_links:** DocFinQA questions linked to FinQA ids, with a hash of the filing
   text instead of the text itself.
 
@@ -403,6 +463,9 @@ strings; `manifest.json` has per-file SHA-256 and every build count.
 
 - Research on evidence-grounded numerical QA. **Do not train or tune on the test split.**
 - Report human-authored and synthetic results separately, including on test.
+- The `fresh` and `robustness` tracks are for evaluation only. Fresh questions are
+  template-generated: verification checks that the numbers match XBRL and the program
+  executes, not that the wording is natural. {audit_line}
 - Licences differ per source; each record has `license` and `attribution` fields, and
   `LICENSES/` holds the notices and licence texts.
 {excluded_note}- Synthetic records are checked for consistency with SEC XBRL facts as retrieved;
