@@ -218,7 +218,7 @@ kaggle datasets create -p data/interim/kaggle_finevidence_v1 --public
 
 Release without TAT-QA: program train 34,179 / dev 4,212 / test 3,926; evidence train 1,219 / dev 37; answer_only train 10,739 / dev 486; DocFinQA links 6,515. Leakage report all zero; `croissant.json` validates with `mlcroissant` 1.1.1.
 
-## v1.1: fresh evaluation and robustness tracks (built 2026-12-03, not yet published)
+## v1.1: fresh evaluation and robustness tracks (published 2026-12-05)
 
 Goal (user decision 2026-12-03): add material of our own, not only merged sources: a fresh evaluation set from recent filings, plus a robustness suite. Companies: FinQA's 136 CIKs. The synthetic training generator is capped at fiscal 2021 (`synthetic.MAX_YEAR`) so no training record reaches into the fresh years.
 
@@ -231,6 +231,8 @@ Goal (user decision 2026-12-03): add material of our own, not only merged source
 - **Audit:** `python -m finevidence.datasets.audit sheet` writes 100 fresh records (fixed seed) to `data/interim/fresh_audit.csv` for manual marking (`correct` = y/n). The build reports the result in the manifest (`fresh_audit`) and card only once every row is marked; until then the card says the track is unaudited.
 
 Local build 2026-12-03 (`--include-test --exclude-source tatqa`): fresh test 10,855 (131 companies; FY2022 2,835 / 2023 2,776 / 2024 2,694 / 2025 2,550; 0 dropped unverified); robustness dev 2,616 (FinQA) / test 39,057 (fresh); program train 29,323 / dev 3,598 / test 3,112 (smaller than v1 because synthetic records after FY2021 are gone). Leakage all zero; Croissant validates. Rebuild with the large filers and the label rule (2026-12-04): fresh test 39,570 from 479 companies (`finqa` 131 / 10,762 records, `large_filer` 348 / 28,808); 0 dropped unverified; robustness test 142,885, dev 2,616; leakage all zero. **Not verified yet:** a manual audit of `large_filer` records (an independent recomputation of 100 sampled ones from the table text matched 100/100); whether fresh questions read naturally (they are templates).
+
+**Published v1.1 2026-12-05 (public, same repositories as v1):** built at git commit `b046bf5` (merge of PR #9) with the same flags as v1. Hugging Face commit `ec7ba0b`; Kaggle new version of `divyanshisachan/finevidence-v1` (`kaggle datasets version`). The release files were scanned for personal details and Claude mentions before upload (none found).
 
 ## Not yet built
 
