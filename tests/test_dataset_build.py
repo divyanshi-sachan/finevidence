@@ -94,6 +94,8 @@ def test_assign_release_splits_and_leakage_report() -> None:
         "upstream_test_outside_release_test": 0,
         "train_dev_records_on_test_pages": 0,
         "records_without_release_split": 0,
+        "train_dev_synthetic_after_fresh_cutoff": 0,
+        "fresh_or_robustness_in_train": 0,
     }
     records.append(_record(release_split="train", id="c"))  # same page as the test record
     assert leakage_report(records)["train_dev_records_on_test_pages"] == 1

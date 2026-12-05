@@ -16,6 +16,15 @@ Commands (run them yourself with ``SEC_USER_AGENT="<org> <contact>"`` set):
   in the build against the submissions 10-K years, to catch reassigned tickers.
 * ``python -m finevidence.datasets.edgar companyfacts`` fetches XBRL Company Facts for
   every CIK in the build (input to ``synthetic.py``).
+* ``python -m finevidence.datasets.edgar statements`` fetches, for every CIK in the build,
+  the EDGAR-rendered financial statement pages (``R*.htm`` listed under "Statements" in
+  ``FilingSummary.xml``) of each original 10-K for fiscal 2022–2025 (input to ``fresh.py``).
+  It also covers the companies in ``configs/fresh_extra_ciks.toml``.
+* ``python -m finevidence.datasets.edgar large-filers --top 350`` picks extra companies for
+  the fresh test set: the largest by calendar-2024 revenue in the SEC XBRL frames
+  (``REVENUE_CONCEPTS``, largest value per CIK) that no training-source record names and
+  that filed an original 10-K for a fiscal 2022–2025 year. Writes
+  ``configs/fresh_extra_ciks.toml``; ``companyfacts`` and ``statements`` then fetch them too.
 """
 
 from __future__ import annotations
@@ -32,7 +41,7 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 SEC_USER_AGENT_ENV = "SEC_USER_AGENT"
@@ -42,9 +51,19 @@ TEN_K_FORMS = frozenset({"10-K", "10-K405", "10-KT", "10-K/A", "10-K405/A"})
 CIK_LOOKUP_URL = "https://www.sec.gov/Archives/edgar/cik-lookup-data.txt"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/{name}"
 COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+ARCHIVES_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{name}"
+FRESH_YEARS = range(2022, 2026)  # fiscal years of the fresh evaluation set
 DEFAULT_CACHE = Path("data/raw/sec_edgar")
 HISTORICAL_TICKERS = Path("configs/historical_tickers.toml")
 HISTORICAL_CIKS = Path("configs/historical_ciks.toml")
+FRESH_EXTRA_CIKS = Path("configs/fresh_extra_ciks.toml")
+FRAMES_URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/USD/{period}.json"
+REVENUE_CONCEPTS = (
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "SalesRevenueNet",  # retired from the taxonomy in 2018; its 2024 frame is a 404
+)
+REVENUE_PERIOD = "CY2024"
 
 Fetcher = Callable[[str], bytes]
 
@@ -65,7 +84,34 @@ def sec_fetcher(timeout: float = HTTP_TIMEOUT_SECONDS) -> Fetcher:
         with urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed SEC hosts
             return response.read()
 
-    return fetch
+    return with_retries(fetch)
+
+
+RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+RETRY_DELAYS_SECONDS = (2.0, 10.0, 30.0)
+
+
+def with_retries(
+    fetch: Fetcher,
+    delays: Iterable[float] = RETRY_DELAYS_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Fetcher:
+    """Retry 429, 5xx and network errors after each delay; re-raise anything else."""
+    delays = tuple(delays)
+
+    def fetch_with_retries(url: str) -> bytes:
+        for delay in delays:
+            try:
+                return fetch(url)
+            except HTTPError as error:
+                if error.code not in RETRY_STATUS:
+                    raise
+            except (URLError, TimeoutError, ConnectionError):
+                pass  # network hiccup (timeout, reset, DNS): retry
+            sleep(delay)
+        return fetch(url)
+
+    return fetch_with_retries
 
 
 class EdgarCache:
@@ -111,6 +157,69 @@ class EdgarCache:
 
     def companyfacts(self, cik: str) -> Mapping[str, Any]:
         return self.json(COMPANYFACTS_URL.format(cik=cik), f"companyfacts/CIK{cik}.json")
+
+
+def fresh_ten_ks(tables: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """Original 10-K filings (no amendments) whose report date falls in ``FRESH_YEARS``."""
+    found = []
+    for table in tables:
+        forms = table.get("form") or []
+        for index, form in enumerate(forms):
+            report_date = (table.get("reportDate") or [""] * len(forms))[index]
+            if form == "10-K" and report_date and int(report_date[:4]) in FRESH_YEARS:
+                found.append(
+                    {
+                        "accession": table["accessionNumber"][index],
+                        "report_date": report_date,
+                        "filing_date": table["filingDate"][index],
+                    }
+                )
+    return found
+
+
+def statement_reports(filing_summary: str) -> list[dict[str, str]]:
+    """Statement pages listed in an EDGAR ``FilingSummary.xml`` (file name and title)."""
+    import xml.etree.ElementTree as ET  # noqa: N817 - conventional alias
+
+    root = ET.fromstring(filing_summary)  # noqa: S314 - SEC-generated file from the cache
+    reports = []
+    for report in root.iter("Report"):
+        category = (report.findtext("MenuCategory") or "").strip()
+        name = (report.findtext("HtmlFileName") or "").strip()
+        if category == "Statements" and name:
+            reports.append({"file": name, "title": (report.findtext("ShortName") or "").strip()})
+    return reports
+
+
+def fetch_statements(cache: EdgarCache, cik: str) -> list[dict[str, Any]]:
+    """Fetch FilingSummary.xml and the statement pages of each fresh 10-K for one CIK."""
+    filings = []
+    for filing in fresh_ten_ks(cache.submissions(cik)[1:]):
+        accession = filing["accession"].replace("-", "")
+        folder = f"statements/{cik}/{accession}"
+        base = {"cik": int(cik), "accession": accession}
+        try:
+            summary = cache.get(
+                ARCHIVES_URL.format(**base, name="FilingSummary.xml"),
+                f"{folder}/FilingSummary.xml",
+            ).decode("utf-8", errors="replace")
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            continue  # no rendered statements for this filing (e.g. filed without XBRL)
+        reports = statement_reports(summary)
+        missing = []
+        for report in reports:
+            try:
+                cache.get(
+                    ARCHIVES_URL.format(**base, name=report["file"]), f"{folder}/{report['file']}"
+                )
+            except (URLError, TimeoutError, ConnectionError):  # HTTPError is a URLError
+                missing.append(report["file"])  # still failing after retries; re-run fills it
+        filings.append(
+            {**filing, "cik": cik, "folder": folder, "reports": reports, "missing": missing}
+        )
+    return filings
 
 
 def ten_k_years(tables: Iterable[Mapping[str, Any]]) -> set[int]:
@@ -247,6 +356,62 @@ def load_historical_ciks(path: Path = HISTORICAL_CIKS) -> dict[str, str]:
     }
 
 
+def revenue_ranking(frames: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """CIKs by largest revenue across the given XBRL frames, largest first."""
+    best: dict[str, dict[str, Any]] = {}
+    for frame in frames:
+        for row in frame.get("data", []):
+            cik = f"{int(row['cik']):010d}"
+            if cik not in best or row["val"] > best[cik]["revenue"]:
+                best[cik] = {
+                    "cik": cik,
+                    "name": row.get("entityName", ""),
+                    "revenue": row["val"],
+                    "concept": frame.get("tag", ""),
+                }
+    return sorted(best.values(), key=lambda entry: (-entry["revenue"], entry["cik"]))
+
+
+def pick_large_filers(
+    ranking: Iterable[Mapping[str, Any]], exclude: set[str], top: int, cache: EdgarCache
+) -> list[dict[str, Any]]:
+    """The first ``top`` ranked CIKs outside ``exclude`` with an original fresh-year 10-K."""
+    picked: list[dict[str, Any]] = []
+    for entry in ranking:
+        if len(picked) == top:
+            break
+        if entry["cik"] in exclude:
+            continue
+        if fresh_ten_ks(cache.submissions(entry["cik"])[1:]):
+            picked.append(dict(entry))
+    return picked
+
+
+def write_extra_ciks(entries: Iterable[Mapping[str, Any]], path: Path) -> None:
+    lines = [
+        "# Generated by `python -m finevidence.datasets.edgar large-filers`.",
+        f"# Companies outside FinQA, ranked by {REVENUE_PERIOD} revenue in the SEC XBRL frames.",
+        "",
+    ]
+    for rank, entry in enumerate(entries, 1):
+        lines += [
+            "[[company]]",
+            f"rank = {rank}",
+            f"cik = {_toml_string(entry['cik'])}",
+            f"name = {_toml_string(entry['name'])}",
+            f"revenue_usd = {int(entry['revenue'])}",
+            f"concept = {_toml_string(entry['concept'])}",
+            "",
+        ]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def load_extra_ciks(path: Path = FRESH_EXTRA_CIKS) -> list[str]:
+    if not path.exists():
+        return []
+    return [c["cik"] for c in tomllib.loads(path.read_text(encoding="utf-8")).get("company", [])]
+
+
 def _build_pairs(release: Path) -> dict[tuple[str, str], set[int]]:
     import pyarrow.parquet as pq
 
@@ -260,9 +425,26 @@ def _build_pairs(release: Path) -> dict[tuple[str, str], set[int]]:
     return dict(pairs)
 
 
+def _release_ciks(release: Path) -> set[str]:
+    """Every CIK named by a source record in the built release (not the fresh tracks)."""
+    import pyarrow.parquet as pq
+
+    return {
+        cik
+        for track in ("program", "evidence", "answer_only")
+        for path in sorted((release / track).glob("*.parquet"))
+        for cik in pq.read_table(path, columns=["cik"]).column("cik").to_pylist()
+        if cik
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="SEC EDGAR fetches and CIK checks")
-    parser.add_argument("command", choices=("resolve-historical", "verify-ciks", "companyfacts"))
+    parser.add_argument(
+        "command",
+        choices=("resolve-historical", "verify-ciks", "companyfacts", "statements", "large-filers"),
+    )
+    parser.add_argument("--top", type=int, default=350, help="large-filers: how many")
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--release", type=Path, default=Path("data/processed/finevidence_v1"))
     arguments = parser.parse_args(argv)
@@ -285,8 +467,40 @@ def main(argv: list[str] | None = None) -> None:
         print(f"checked {len(report)} tickers; {len(flagged)} with years lacking a 10-K -> {out}")
         for ticker, entry in flagged.items():
             print(ticker, entry["cik"], entry["edgar_name"], entry["years_without_10k"])
+    elif arguments.command == "large-filers":
+        frames = []
+        for concept in REVENUE_CONCEPTS:
+            try:
+                frames.append(
+                    cache.json(
+                        FRAMES_URL.format(concept=concept, period=REVENUE_PERIOD),
+                        f"frames/{concept}_{REVENUE_PERIOD}.json",
+                    )
+                )
+            except HTTPError as error:
+                if error.code != 404:
+                    raise
+                print(f"no {REVENUE_PERIOD} frame for {concept} (404), skipped")
+        exclude = _release_ciks(arguments.release)
+        picked = pick_large_filers(revenue_ranking(frames), exclude, arguments.top, cache)
+        write_extra_ciks(picked, FRESH_EXTRA_CIKS)
+        print(f"{len(picked)} companies -> {FRESH_EXTRA_CIKS}")
+    elif arguments.command == "statements":
+        ciks = sorted({cik for _, cik in _build_pairs(arguments.release)} | set(load_extra_ciks()))
+        index = []
+        for number, cik in enumerate(ciks, 1):
+            filings = fetch_statements(cache, cik)
+            index.extend(filings)
+            pages = sum(len(f["reports"]) for f in filings)
+            missing = sum(len(f["missing"]) for f in filings)
+            note = f", {missing} failed (re-run to retry)" if missing else ""
+            print(f"{number}/{len(ciks)} CIK{cik}: {len(filings)} 10-Ks, {pages} pages{note}")
+        out = arguments.cache / "statements" / "index.json"
+        out.write_text(json.dumps(index, indent=2) + "\n")
+        failed = sum(len(f["missing"]) for f in index)
+        print(f"{len(index)} filings indexed, {failed} pages failed -> {out}")
     else:
-        ciks = sorted({cik for _, cik in _build_pairs(arguments.release)})
+        ciks = sorted({cik for _, cik in _build_pairs(arguments.release)} | set(load_extra_ciks()))
         for number, cik in enumerate(ciks, 1):
             try:
                 cache.companyfacts(cik)

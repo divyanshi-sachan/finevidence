@@ -25,6 +25,8 @@ TRACK_DESCRIPTIONS = {
     "program": "questions with an execution-verified FinQA-language program",
     "evidence": "questions with supporting paragraph/table evidence and no program",
     "answer_only": "questions with an answer only (value lookups, span extraction)",
+    "fresh": "evaluation-only questions over real FY2022-2025 10-K statement tables",
+    "robustness": "evaluation-only table-presentation variants linked to their originals",
 }
 
 

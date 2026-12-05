@@ -4,7 +4,8 @@ Input is the cache written by ``python -m finevidence.datasets.edgar companyfact
 (``data/raw/sec_edgar/companyfacts/CIK##########.json``). For each company and each concept
 in ``CONCEPTS``, the generator takes the SEC's deduplicated annual facts in USD: duration
 facts framed ``CY<year>``, and instant facts framed ``CY<year>Q4I``. For each pair of
-adjacent years it writes two templates:
+adjacent years up to ``MAX_YEAR`` (2021; later years are reserved for the fresh evaluation
+set) it writes two templates:
 
 * ``change``: ``subtract(v_y, v_{y-1})``;
 * ``percent_change``: ``subtract(v_y, v_{y-1}), divide(#0, v_{y-1})`` (skipped when
@@ -51,6 +52,9 @@ CONCEPTS = {
     "Liabilities": "total liabilities",
     "StockholdersEquity": "total stockholders' equity",
 }
+# Fiscal years after this are reserved for the fresh 2022+ evaluation set (``fresh.py``), so no
+# synthetic training record may use them (user decision 2026-12-03).
+MAX_YEAR = 2021
 _FRAME = re.compile(r"^CY(\d{4})(Q4I)?$")
 
 
@@ -78,7 +82,7 @@ def company_records(facts: Mapping[str, Any]) -> list[DatasetRecord]:
             continue
         by_year = annual_facts(gaap[concept].get("units", {}))
         for year in sorted(by_year):
-            if year - 1 not in by_year:
+            if year > MAX_YEAR or year - 1 not in by_year:
                 continue
             later, earlier = by_year[year], by_year[year - 1]
             new, old = _number(later["val"]), _number(earlier["val"])

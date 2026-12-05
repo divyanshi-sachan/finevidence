@@ -21,6 +21,7 @@ from collections import Counter
 from collections.abc import Iterable
 
 from finevidence.datasets.schema import DatasetRecord
+from finevidence.datasets.synthetic import MAX_YEAR as SYNTHETIC_MAX_YEAR
 
 FINQA_FAMILY = frozenset({"finqa", "convfinqa", "docfinqa", "codefinqa"})
 SPLIT_SALT = "finevidence-v1"
@@ -115,4 +116,15 @@ def leakage_report(records: Iterable[DatasetRecord]) -> dict[str, int]:
         ),
         "train_dev_records_on_test_pages": sum(pages.values()),
         "records_without_release_split": sum(r.release_split is None for r in records),
+        # Training material must not reach into the fresh evaluation years.
+        "train_dev_synthetic_after_fresh_cutoff": sum(
+            r.origin == "synthetic"
+            and r.release_split != "test"
+            and r.track not in ("fresh", "robustness")
+            and (r.fiscal_year or 0) > SYNTHETIC_MAX_YEAR
+            for r in records
+        ),
+        "fresh_or_robustness_in_train": sum(
+            r.track in ("fresh", "robustness") and r.release_split == "train" for r in records
+        ),
     }
