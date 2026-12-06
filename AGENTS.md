@@ -22,13 +22,13 @@ FinEvidence researches evidence-grounded financial question answering with numer
 4. Do not invent dataset facts, benchmark scores, outputs, citations, licensing conclusions, or completion claims. Label hypotheses and unverified items clearly.
 5. When an interface, architecture, data assumption, or workflow changes, update the corresponding README or `docs/` record in the same change.
 
-## Industry Track milestone governance
+## Phase governance
 
-- Treat [docs/milestone-framework.md](docs/milestone-framework.md) as the delivery contract for M1–M6 and [docs/roadmap.md](docs/roadmap.md) as the current-stage tracker.
-- Work in milestone order. Do not represent a milestone as complete until its required deliverables and exit evidence exist; explicitly record a justified exception when a deliverable cannot yet be produced.
-- Keep a clear distinction between planned work, executed evidence, and a deliverable ready for review. Update the experiment log and the relevant document or notebook as work progresses.
-- Do not begin modelling before M2 has documented clean, leak-free splits and data decisions. Do not claim deployment readiness before M4 evaluation, error analysis, and robustness evidence exist.
-- Every milestone handoff must name the completed deliverables, validation performed, known limitations or risks, and the next milestone's entry condition.
+- Treat [docs/roadmap.md](docs/roadmap.md) as the plan and current-stage tracker: Phase 1 dataset (done), 2 Kaggle release, 3 large-model training, 4 ensembles/distillation/speed, 5 real documents and demo, 6 results release. The old M1–M6 documents are history only.
+- Keep a clear distinction between planned work, executed evidence, and published results. Update the experiment log and the relevant document or notebook as work progresses.
+- Every training run records its config, commit, data version, seed and hardware. Headline numbers need several seeds and confidence intervals.
+- Each test split is evaluated once per frozen protocol; select models and checkpoints on dev only.
+- Each phase handoff names what was completed, the validation performed, known limitations or risks, and the next phase's entry condition.
 
 ## Data, leakage, and security
 
