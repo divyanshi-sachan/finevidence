@@ -36,6 +36,8 @@ tracking = ["mlflow>=2.14"]
 
 # GPU model training (Notebooks 10-11). Kept separate so CPU setup and tests stay light.
 # Lower bounds only: Colab/Kaggle ship CUDA builds of torch that should not be replaced.
+# 4-bit QLoRA base weights (Notebook 25); CUDA only, so kept out of the model extra.
+qlora = ["bitsandbytes>=0.45"]
 model = [
   "torch>=2.3",  # torch.amp.GradScaler
   "transformers>=4.40",

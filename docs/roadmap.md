@@ -23,6 +23,8 @@ Collect sources and check their licences, merge them, build the fresh SEC track 
 
 ## Phase 3: train large models on the full dataset
 
+**Status: started (2026-12-06).** Run 1 is Qwen3-4B with QLoRA on Kaggle's free GPUs ([Notebook 25](../notebooks/25_qwen3_4b_qlora_full_data.ipynb), `configs/generator_qwen3_4b_qlora.toml`). It is built and smoke-tested, not yet trained.
+
 This is the main research phase.
 
 - **Data:**
@@ -65,4 +67,4 @@ This is the main research phase.
 
 ## Immediate next task
 
-Finish Phase 2's Kaggle page: file and column descriptions, subtitle, keywords and header image.
+Run Phase 3 run 1 on a Kaggle T4 (likely two sessions), then compare its FinQA dev top beam with Notebook 17's 625/883. Phase 2's remaining item is posting the Kaggle writeup.

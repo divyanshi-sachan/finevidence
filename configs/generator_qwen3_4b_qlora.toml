@@ -1,0 +1,53 @@
+# Phase 3, run 1: Qwen3-4B-Base with QLoRA, trained on the FinEvidence v1.1 program track
+# (all sources, train split). Same prompt, facts and LoRA shape as the 1.5B top-10 generator
+# (configs/generator_qwen_lora_top10.toml). Planned settings, not results. Test is not loaded.
+experiment_name = "generator-qwen3-4b-qlora-v1"
+seed = 42
+release_dataset = "divyanshisachan/finevidence-v1"
+release_version = "v1.1"
+train_track = "program"
+train_split = "train"
+
+[model]
+pretrained_name = "Qwen/Qwen3-4B-Base"
+max_source_tokens = 1024
+max_new_tokens = 64
+
+[quantization]
+# 4-bit NF4 base weights; T4 has no bf16, so compute runs in fp16.
+load_in_4bit = true
+quant_type = "nf4"
+double_quant = true
+compute_dtype = "float16"
+
+[lora]
+rank = 16
+alpha = 32
+dropout = 0.05
+
+[training]
+facts_per_input = 10
+epochs = 1
+micro_batch_size = 1
+gradient_accumulation = 16
+learning_rate = 1e-4
+warmup_ratio = 0.03
+# Kaggle sessions stop at 12 h: save and stop after this budget, resume in a new session.
+max_train_hours = 10.5
+checkpoint_every_steps = 200
+
+[generation]
+num_beams = 4
+eval_batch_size = 4
+
+[evaluation]
+# Headline: official FinQA dev (883) with the retriever's top-10 facts, as Notebook 17, so the
+# result compares directly with its top beam (625/883). Also: synthetic dev with all segments.
+finqa_dev_split = "dev"
+rankings_file = "retriever_bert_base_dev_rankings.jsonl"
+rankings_sha256 = "d6c31f86c1fd4ab0d68d2cb56996ffe9705fba7dfbfe62464fd7b0ea7bd562e6"
+baseline_top_beam_correct = 625
+baseline_records = 883
+
+[output]
+model_dir = "models/generator-qwen3-4b-qlora-v1"

@@ -552,3 +552,11 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Kaggle page:** new dataset version with column descriptions for all 11 parquet files (`docs/kaggle-column-descriptions.md`); header image, tags and provenance added by the user. Usability was 6.5/10 before these changes (not rechecked).
 - **Starter notebook:** `notebooks/kaggle/finevidence-starter.ipynb`, public at https://www.kaggle.com/code/divyanshisachan/finevidence-starter (version 2 ran on Kaggle; version 1 failed to find the input path). Dev only: the standalone executor reproduces 100% of dev gold programs (3,598); TF-IDF evidence recall on FinQA dev (876) is @1 0.312, @3 0.526, @5 0.660, @10 0.817.
 - **Writeup:** drafted in `docs/kaggle-writeup.md`; not yet posted.
+
+### Phase 3 run 1: Qwen3-4B QLoRA on the full training set (2026-12-06, planned)
+
+- **Decisions (user):** Kaggle free GPUs only; first model Qwen3-4B with QLoRA.
+- **Data:** FinEvidence v1.1 `program/train`, all sources. `finevidence.generation.release` turns release rows into generator examples. Gold facts come from evidence keys (FinQA) or, for training inputs only, from segments that hold the program's numbers (ConvFinQA, synthetic, MultiHiertt). ConvFinQA questions get their earlier turns prefixed. Observed on the local release: 27,691 examples (FinQA 6,203; ConvFinQA 7,155; synthetic 11,069; MultiHiertt 3,264); 22 ConvFinQA and 1,610 MultiHiertt rows have no matchable fact and are skipped.
+- **Setup:** `configs/generator_qwen3_4b_qlora.toml`, Notebook 25: `Qwen/Qwen3-4B-Base`, 4-bit NF4, fp16 compute, LoRA r16 all-linear, 10 facts, 1,024 source tokens, 1 epoch, effective batch 16, lr 1e-4. Checkpoints every 200 steps; stops after 10.5 h and resumes in a new session. Dev only: official FinQA dev (883) with retriever top 10 against Notebook 17's top beam (625/883), plus synthetic dev with all segments. Test is not loaded.
+- **Executed:** CPU smoke run with a tiny model (2 steps, decode, score) and a resume run that restored the checkpoint; 6 new tests. Not run on a GPU; no results yet.
+- **Risks:** one epoch may need two Kaggle sessions; Qwen3 under fp16 on a T4 is untested (overflow possible); MultiHiertt's year-arithmetic programs are kept as given.
