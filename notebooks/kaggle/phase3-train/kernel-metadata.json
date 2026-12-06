@@ -1,0 +1,13 @@
+{
+  "id": "divyanshisachan/finevidence-phase3-run1",
+  "title": "FinEvidence Phase 3 Run 1",
+  "code_file": "finevidence-phase3-run1.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": ["divyanshisachan/finevidence-v1", "divyanshisachan/finevidence-dev-rankings"],
+  "competition_sources": [],
+  "kernel_sources": []
+}
