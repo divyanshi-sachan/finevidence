@@ -553,10 +553,43 @@ Top-beam log-prob at matched coverage: 55.6% → 89.82% (vs 89.41% for 16 sample
 - **Starter notebook:** `notebooks/kaggle/finevidence-starter.ipynb`, public at https://www.kaggle.com/code/divyanshisachan/finevidence-starter (version 2 ran on Kaggle; version 1 failed to find the input path). Dev only: the standalone executor reproduces 100% of dev gold programs (3,598); TF-IDF evidence recall on FinQA dev (876) is @1 0.312, @3 0.526, @5 0.660, @10 0.817.
 - **Writeup:** drafted in `docs/kaggle-writeup.md`; not yet posted.
 
-### Phase 3 run 1: Qwen3-4B QLoRA on the full training set (2026-12-06, planned)
+### Phase 3 run 1: Qwen3-4B QLoRA on the full training set (2026-12-06, trained 2026-12-07)
 
 - **Decisions (user):** Kaggle free GPUs only; first model Qwen3-4B with QLoRA.
 - **Data:** FinEvidence v1.1 `program/train`, all sources. `finevidence.generation.release` turns release rows into generator examples. Gold facts come from evidence keys (FinQA) or, for training inputs only, from segments that hold the program's numbers (ConvFinQA, synthetic, MultiHiertt). ConvFinQA questions get their earlier turns prefixed. Observed on the local release: 27,691 examples (FinQA 6,203; ConvFinQA 7,155; synthetic 11,069; MultiHiertt 3,264); 22 ConvFinQA and 1,610 MultiHiertt rows have no matchable fact and are skipped.
 - **Setup:** `configs/generator_qwen3_4b_qlora.toml`, Notebook 25: `Qwen/Qwen3-4B-Base`, 4-bit NF4, fp16 compute, LoRA r16 all-linear, 10 facts, 1,024 source tokens, 1 epoch, effective batch 16, lr 1e-4. Checkpoints every 200 steps; stops after 10.5 h and resumes in a new session. Dev only: official FinQA dev (883) with retriever top 10 against Notebook 17's top beam (625/883), plus synthetic dev with all segments. Test is not loaded.
 - **Executed:** CPU smoke run with a tiny model (2 steps, decode, score) and a resume run that restored the checkpoint; 6 new tests. Not run on a GPU; no results yet.
 - **Risks:** one epoch may need two Kaggle sessions; Qwen3 under fp16 on a T4 is untested (overflow possible); MultiHiertt's year-arithmetic programs are kept as given.
+- **Run (Kaggle T4, kernel `divyanshi92/finevidence-phase-3-run-1`, repo commit `855086b`, seed from the config):** the log shows `training examples: 27691` with FinQA 6,203, ConvFinQA 7,155, synthetic 11,069 and MultiHiertt 3,264 (gold facts by evidence 9,272, by operands 18,419, none 1,632). All 1,731 steps finished in 9 h 46 m in one session; no overflow or out-of-memory. Loss 0.50 at step 34, about 0.13 at the end.
+- **Observed result (dev only):** FinQA dev, retriever top 10, top beam: **628/883 (71.1%)**, against Notebook 17's 625/883. One seed, no interval: treat as a tie. Kaggle cancelled the session during the synthetic dev evaluation, so there is no synthetic dev result. Adapter, final checkpoint and predictions are in the ignored `models/generator-qwen3-4b-qlora-v1/`.
+
+### Phase 3 analysis: run 1 dev failures by cause (2026-12-07)
+
+- **Executed (CPU, dev only):** run 1's 883 FinQA dev predictions (4 beams each), scored with `score_program_prediction`; retrieval coverage from `retriever_bert_base_dev_rankings.jsonl` (top 10).
+- **Observed:** top beam 628 correct; any of 4 beams correct 734; executed-value majority over the 4 beams 579 (the beams are near-duplicates that differ in scale constants, so voting over them hurts).
+- **255 failures:** 218 have every gold fact in the top 10 (98 of them with a correct answer in another beam, 5 invalid); 32 miss a gold fact (8 with a correct beam). Retrieval is not the main bottleneck; choosing between candidates and generating the right program are.
+- **Next:** sampled self-consistency (Kaggle `divyanshi92/finevidence-phase-3-vote`, queued) and then an execution-based verifier / rejection-sampling fine-tuning, per `research_notes/phase3-methods.md`.
+
+### Phase 3 run 2: Qwen3-8B QLoRA on the full training set (2026-12-07, planned)
+
+- **Decision (user):** spend the next ~20 Kaggle GPU hours on scale, since rejection-sampling fine-tuning, the feature reranker and the trained verifier gave no gain at 1.5B (steps 4b, 8, 9 above).
+- **Setup:** `configs/generator_qwen3_8b_qlora.toml`, identical to run 1 except `Qwen/Qwen3-8B-Base`, `max_train_hours` 10.0 and the output names. Launcher `notebooks/kaggle/phase3-run2/` clones commit `855086b` and writes this config over the 4B config path that Notebook 25 reads. Expect two sessions (resume through `RESUME_FROM`). Dev only; compare with run 1's 628/883 top beam.
+- **Status:** pushed 2026-12-08 as kernel `divyanshi92/finevidence-phase-3-run-2` v1 (queued) after the voting run ended with ERROR and freed a slot.
+- **v1 failed (2026-12-08):** CUDA out of memory in the first training steps (8.23B parameters, 43.6M trainable; 12.47 GB allocated, a 604 MiB allocation failed on the 14.56 GB T4). Data loaded correctly (27,691 examples). **v2 changes:** `max_source_tokens` 1024 → 768 (75% of training inputs are at most 504 tokens; longer prompts are cut) and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`. This also changes the dev prompts, so run 2 is not an exact scale-only comparison with run 1.
+- **Voting run (`divyanshi92/finevidence-phase-3-vote`):** v1 had no adapter; v2 ran out of memory sampling 4 questions × 16 programs at once. v3 samples one question at a time.
+
+### Phase 3 experiment: sampled self-consistency on run 1 (2026-12-08, executed)
+
+- **Run:** Kaggle `divyanshi92/finevidence-phase-3-vote` v3 (T4), adapter from private dataset `divyanshi92/finevidence-qwen3-4b-run1-adapter` (run 1 final checkpoint), repo commit `855086b`, config seed. FinQA dev only, retriever top 10, greedy plus 16 samples (temperature 0.7, top-p 0.95), one question at a time; 13,939 s. Samples saved to ignored `data/processed/generator-qwen3-4b-qlora-v1_finqa_dev_samples16.jsonl`.
+- **Observed (dev, 883):** greedy 622; executed-value vote over greedy + 16 samples 624; any of the 17 correct 723. Offline with run 1's beams: top beam 628; vote over the 16 samples 623; vote over top beam + samples 624; top beam unless at least 75% of samples agree 628.
+- **Decision:** not adopted. As at 1.5B, voting does not beat the top beam on FinQA dev; the top beam stays the selector. Rules were compared on dev, so even a small gain here would have been optimistic.
+
+### Phase 3 analysis: run 1 dev errors by type (2026-12-08, CPU)
+
+Run 1's 255 wrong top beams compared with the gold program (operation sequence and sorted numeric literals) and the gold answer: wrong operations and wrong numbers 92; **right operations, wrong numbers 81**; wrong operations, right numbers 27; answer off by a factor of 100/1,000/10^6 (percent or scale) 25; sign flipped 16; same operations and numbers but a different order or step reference 8; invalid 6. With retrieval rarely missing a gold fact (32 of 255), the largest single group is picking the wrong values from facts that are present; 41 are scale or sign errors. Analysis only; nothing was tuned on it.
+- **Session 1 (v2, 2026-12-08):** no out-of-memory error; stopped at the 10 h budget at **step 1,159 of 1,731**, loss about 0.15 (0.14–0.16 over the last 100 steps). Checkpoint saved to ignored `models/generator-qwen3-8b-qlora-v1/` and uploaded as private dataset `divyanshi92/finevidence-qwen3-8b-run2-checkpoint`.
+- **Session 2:** v4 of the kernel finds that checkpoint under `/kaggle/input` and resumes (it stops with an error rather than retrain from scratch if the checkpoint is missing). v3 was pushed with a path check that may not find the checkpoint and should be cancelled.
+- **Session 2 (v4, 2026-12-08/09):** resumed at step 1,159 and **finished all 1,731 steps** in 5 h 26 m (loss 0.13–0.14 over the last 100 steps). The dev evaluation in the same session then ran out of GPU memory (13.62 GB allocated while decoding with the training optimizer still loaded), so there is **no dev result yet**. The final adapter is in ignored `models/generator-qwen3-8b-qlora-v1/final-adapter/` and private dataset `divyanshi92/finevidence-qwen3-8b-run2-adapter`.
+- **Evaluation-only run:** `notebooks/kaggle/phase3-eval/eval_beams.py` loads the 8B base in 4-bit plus the final adapter (no optimizer), 768 source tokens, 4 beams, one question at a time, FinQA dev only. Not run yet: the second account reached Kaggle's 30 h weekly GPU quota.
+- **Evaluation-only run (2026-12-12, executed):** Kaggle `divyanshi92/finevidence-phase-3-run-2-eval` v1 (T4), commit `855086b`, FinQA dev only, 7,132 s. Outputs in ignored `models/generator-qwen3-8b-qlora-v1/eval/`.
+- **Observed (dev, 883):** top beam **646** (73.2%) against run 1's 628 (71.1%), +18; any of 4 beams correct 749 (run 1: 734). Paired with run 1's top beams: 48 fixed, 30 broken; exact two-sided sign test p ≈ 0.054. One seed only, so this is a likely but not yet significant gain; run 2 becomes the dev reference, with no test evaluation.

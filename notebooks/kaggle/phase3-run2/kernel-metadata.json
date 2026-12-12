@@ -1,0 +1,17 @@
+{
+  "id": "divyanshi92/finevidence-phase-3-run-2",
+  "title": "FinEvidence Phase 3 Run 2",
+  "code_file": "finevidence-phase3-run2.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "divyanshisachan/finevidence-v1",
+    "divyanshi92/finevidence-dev-artifacts",
+    "divyanshi92/finevidence-qwen3-8b-run2-checkpoint"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

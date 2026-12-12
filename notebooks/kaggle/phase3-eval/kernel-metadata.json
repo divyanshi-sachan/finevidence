@@ -1,0 +1,13 @@
+{
+  "id": "divyanshi92/finevidence-phase-3-run-2-eval",
+  "title": "FinEvidence Phase 3 Run 2 Eval",
+  "code_file": "eval_beams.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": ["divyanshi92/finevidence-dev-artifacts", "divyanshi92/finevidence-qwen3-8b-run2-adapter"],
+  "competition_sources": [],
+  "kernel_sources": []
+}
