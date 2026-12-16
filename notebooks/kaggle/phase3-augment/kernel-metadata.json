@@ -1,0 +1,18 @@
+{
+  "id": "divyanshi92/finevidence-phase-3-run-3",
+  "title": "FinEvidence Phase 3 Run 3",
+  "code_file": "launcher.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "divyanshisachan/finevidence-v1",
+    "divyanshi92/finevidence-dev-artifacts",
+    "divyanshi92/finevidence-qwen3-8b-run2-adapter",
+    "divyanshi92/finevidence-run3-src"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

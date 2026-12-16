@@ -6,6 +6,7 @@ using run 2's settings (768 source tokens). Test data is never loaded.
 """
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -15,7 +16,7 @@ COMMIT = "855086b4ca3fbed9cb0cdb5da6d5d2c0bc99e460"
 BEAMS = 4
 BATCH = 1
 REPO = Path("/kaggle/working/finevidence")
-OUT = Path("/kaggle/working/eval")
+OUT = Path(os.environ.get("FINEVIDENCE_EVAL_OUT", "/kaggle/working/eval"))
 
 if not REPO.exists():
     subprocess.run(
@@ -51,7 +52,11 @@ cfg = tomllib.loads((REPO / "configs/generator_qwen3_4b_qlora.toml").read_text()
 cfg["model"]["pretrained_name"] = "Qwen/Qwen3-8B-Base"
 cfg["model"]["max_source_tokens"] = 768
 torch.manual_seed(cfg["seed"])
-adapter = sorted(Path("/kaggle/input").rglob("adapter_model.safetensors"))[0].parent
+adapter = (
+    Path(os.environ["FINEVIDENCE_ADAPTER"])  # set by the augmentation run (phase3-augment)
+    if os.environ.get("FINEVIDENCE_ADAPTER")
+    else sorted(Path("/kaggle/input").rglob("adapter_model.safetensors"))[0].parent
+)
 rankings = sorted(Path("/kaggle/input").rglob(cfg["evaluation"]["rankings_file"]))[0]
 verify_rankings_file(rankings, cfg["evaluation"]["rankings_sha256"])
 raw = REPO / "data/raw"
