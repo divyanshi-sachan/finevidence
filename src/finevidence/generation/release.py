@@ -102,7 +102,11 @@ def release_gold_keys(row: Mapping[str, Any], texts: Mapping[str, str]) -> tuple
 
 
 def release_training_examples(
-    rows: Iterable[Mapping[str, Any]], *, facts_per_input: int, seed: int
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    facts_per_input: int,
+    seed: int,
+    hard_distractor_share: float = 0.0,
 ) -> tuple[list[GeneratorExample], Counter[str]]:
     """Training examples for every row with a program and at least one gold fact.
 
@@ -126,7 +130,13 @@ def release_training_examples(
             continue
         record["qa"]["gold_inds"] = keys
         records.append(record)
-    return build_training_examples(records, facts_per_input=facts_per_input, seed=seed), counts
+    examples = build_training_examples(
+        records,
+        facts_per_input=facts_per_input,
+        seed=seed,
+        hard_distractor_share=hard_distractor_share,
+    )
+    return examples, counts
 
 
 def release_scoring_record(row: Mapping[str, Any]) -> dict[str, Any]:
