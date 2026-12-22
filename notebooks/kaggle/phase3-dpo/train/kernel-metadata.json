@@ -1,0 +1,19 @@
+{
+  "id": "divyanshi92/finevidence-phase-3-run-5-dpo",
+  "title": "FinEvidence Phase 3 Run 5 DPO",
+  "code_file": "launcher_dpo.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "divyanshisachan/finevidence-v1",
+    "divyanshi92/finevidence-dev-artifacts",
+    "divyanshi92/finevidence-qwen3-8b-run2-adapter",
+    "divyanshi92/finevidence-run5-src",
+    "divyanshi92/finevidence-run5-pairs"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}
